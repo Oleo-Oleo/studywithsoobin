@@ -28,7 +28,7 @@
     }
     .wrap {
       width: 100%;
-      max-width: 1020px;
+      max-width: 1180px;
       display: flex;
       flex-direction: column;
       gap: 18px;
@@ -125,7 +125,7 @@
     /* 2단 그리드 */
     .grid {
       display: grid;
-      grid-template-columns: 1.35fr 1fr;
+      grid-template-columns: 1.55fr 1fr;
       gap: 18px;
       align-items: start;
     }
@@ -159,8 +159,8 @@
       position: relative;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 10px;
+      gap: 14px;
+      margin-bottom: 12px;
       background: var(--card);
       border-radius: 16px;
     }
@@ -174,38 +174,39 @@
       width: 100vw;
       height: 100dvh;
       margin: 0;
-      padding: 58px 20px 24px;
+      padding: 54px 16px 18px;
       background: #090d16;
       border-radius: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 16px;
+      gap: 12px;
       overflow-y: auto;
     }
     .cams-fullscreen-row {
       width: 100%;
-      max-width: 1520px;
+      max-width: min(1760px, calc((100dvh - 148px) * 8 / 3));
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
+      gap: 16px;
       align-items: center;
     }
     @media (max-width: 720px) {
       .cams-fullscreen-row {
         grid-template-columns: 1fr;
+        max-width: 680px;
       }
     }
     .cams-grid.cam-fullscreen .cam-label {
       color: #e5e7eb;
       font-size: 14px;
     }
-    /* 일반 상태와 전체화면 상태 모두 동일한 4:3 비율 유지 + 크게 확장 */
+    /* 일반 상태와 전체화면 상태 모두 동일한 4:3 비율 유지 + 가능한 최대 크기로 확장 */
     .cams-grid.cam-fullscreen .video-box {
       width: 100%;
       aspect-ratio: 4 / 3;
-      max-height: calc(100dvh - 155px);
+      max-height: calc(100dvh - 148px);
     }
     .cam-fs-timer-bar {
       display: none;
@@ -213,9 +214,9 @@
       justify-content: center;
       gap: 14px;
       flex-wrap: wrap;
-      padding: 12px 22px;
+      padding: 11px 22px;
       border-radius: 999px;
-      background: rgba(17, 24, 39, 0.9);
+      background: rgba(17, 24, 39, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.18);
       color: #f9fafb;
     }
@@ -241,7 +242,7 @@
     .cam-slot {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       min-height: 0;
       width: 100%;
     }
