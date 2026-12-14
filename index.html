@@ -103,10 +103,21 @@
       align-items: center;
     }
     .auth-msg {
-      margin-top: 8px;
+      margin-top: 10px;
       font-size: 12px;
       color: var(--sub);
       min-height: 16px;
+    }
+    .auth-msg.verify-alert {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #fffbeb;
+      border: 2px solid #f59e0b;
+      color: #92400e;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.5;
     }
 
     /* 2단 그리드 */
@@ -579,8 +590,10 @@
     }
 
     // 로그인 / 회원가입 / 로그아웃
-    function setAuthMsg(text) {
-      document.getElementById("auth-msg").textContent = text || "";
+    function setAuthMsg(text, isVerifyAlert = false) {
+      const el = document.getElementById("auth-msg");
+      el.textContent = text || "";
+      el.classList.toggle("verify-alert", Boolean(isVerifyAlert && text));
     }
 
     function renderAuthUI(user) {
@@ -609,7 +622,12 @@
       if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
 
       const { error } = await db.auth.signInWithPassword({ email, password });
-      if (error) return setAuthMsg(`로그인 실패: ${error.message}`);
+      if (error) {
+        if (error.message.toLowerCase().includes("email not confirmed")) {
+          return setAuthMsg("⚠️ 이메일 인증을 먼저 완료해야 합니다! 받은 메일함(스팸함 포함)에서 인증 링크를 눌러주세요.", true);
+        }
+        return setAuthMsg(`로그인 실패: ${error.message}`);
+      }
       setAuthMsg("로그인되었습니다.");
       document.getElementById("auth-password").value = "";
     }
@@ -625,7 +643,7 @@
       if (data.session) {
         setAuthMsg("회원가입 및 로그인이 완료되었습니다.");
       } else {
-        setAuthMsg("가입 완료! 이메일 인증 후 로그인해 주세요.");
+        setAuthMsg("⚠️ 이메일 인증을 해주세요! 입력한 이메일의 받은편지함(스팸함 포함)에서 인증 메일을 확인해 주세요.", true);
       }
     }
 
