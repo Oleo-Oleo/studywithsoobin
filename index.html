@@ -243,6 +243,10 @@
       transform: scale(1.18);
       transform-origin: center center;
     }
+    .cam-slot.soobin-slot .video-box iframe {
+      transform: scale(1.36);
+      transform-origin: center center;
+    }
     .video-box video {
       width: 100%;
       height: 100%;
@@ -546,7 +550,7 @@
         <div class="cams-grid" id="cams-grid">
           <button type="button" class="secondary cam-exit-float" onclick="toggleCamFullscreen()">전체화면 닫기</button>
 
-          <div class="cam-slot">
+          <div class="cam-slot soobin-slot">
             <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
             <div class="video-box">
               <iframe
@@ -797,7 +801,8 @@
       }
 
       const confirmed = window.confirm(
-        "정말 회원 탈퇴하시겠습니까?\n계정과 데이터가 삭제되며 복구할 수 없습니다."
+        "정말 회원 탈퇴하시겠습니까?
+계정과 데이터가 삭제되며 복구할 수 없습니다."
       );
       if (!confirmed) return;
 
