@@ -48,6 +48,12 @@
     .brand { display: flex; flex-direction: column; gap: 3px; }
     .brand-title { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
     .brand-sub { font-size: 13px; color: var(--sub); }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     .status-pill {
       display: inline-flex;
       align-items: center;
@@ -63,6 +69,44 @@
       width: 8px; height: 8px;
       border-radius: 50%;
       background: #22c55e;
+    }
+    .user-info {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      background: var(--soft);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+    }
+
+    /* 로그인 박스 */
+    .auth-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 20px;
+    }
+    .auth-title {
+      font-size: 15px;
+      font-weight: 800;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .auth-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .auth-msg {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--sub);
+      min-height: 16px;
     }
 
     /* 2단 그리드 */
@@ -320,11 +364,36 @@
         <div class="brand-title">Study With Soobin</div>
         <div class="brand-sub">수빈이 영상 + 내 캠으로 같이 공부하는 스터디룸</div>
       </div>
-      <div class="status-pill" id="live-status">
-        <span class="dot"></span>
-        <span>STUDYING</span>
+      <div class="header-right">
+        <div class="user-info" id="user-badge">로그아웃 상태</div>
+        <div class="status-pill" id="live-status">
+          <span class="dot"></span>
+          <span>STUDYING</span>
+        </div>
       </div>
     </header>
+
+    <!-- 로그인 / 회원가입 카드 -->
+    <section class="auth-card">
+      <div class="auth-title">
+        <span>계정 로그인</span>
+        <span id="auth-state-label" style="font-size:12px; color:var(--sub); font-weight:600;">이메일 &amp; 비밀번호</span>
+      </div>
+
+      <div class="auth-form" id="auth-logged-out">
+        <input type="email" id="auth-email" placeholder="이메일 주소" style="flex:1; min-width:180px;">
+        <input type="password" id="auth-password" placeholder="비밀번호 (6자 이상)" style="flex:1; min-width:160px;" onkeypress="if(event.key==='Enter') signIn()">
+        <button class="primary" onclick="signIn()">로그인</button>
+        <button class="secondary" onclick="signUp()">회원가입</button>
+      </div>
+
+      <div class="auth-form" id="auth-logged-in" style="display:none;">
+        <span id="logged-in-email" style="font-size:13px; font-weight:700; flex:1;"></span>
+        <button class="secondary" onclick="signOut()">로그아웃</button>
+      </div>
+
+      <div class="auth-msg" id="auth-msg"></div>
+    </section>
 
     <div class="grid">
       <!-- 왼쪽: 수빈이 유튜브 영상 + 내 캠 + 타이머 -->
@@ -414,6 +483,75 @@
     const SUPABASE_URL = "https://nokkzrgywlegctsgxuie.supabase.co";
     const SUPABASE_KEY = "sb_publishable_Sm5cIMfhLSKwl5kny_5WlQ_nWcXeS_P";
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // 로그인 / 회원가입 / 로그아웃
+    let currentUser = null;
+
+    function setAuthMsg(text) {
+      document.getElementById("auth-msg").textContent = text || "";
+    }
+
+    function renderAuthUI(user) {
+      currentUser = user;
+      const loggedOutBox = document.getElementById("auth-logged-out");
+      const loggedInBox = document.getElementById("auth-logged-in");
+      const badge = document.getElementById("user-badge");
+      const stateLabel = document.getElementById("auth-state-label");
+      const nickInput = document.getElementById("nickname");
+
+      if (user) {
+        loggedOutBox.style.display = "none";
+        loggedInBox.style.display = "flex";
+        document.getElementById("logged-in-email").textContent = `${user.email} 님 로그인됨`;
+        badge.textContent = user.email.split("@")[0];
+        stateLabel.textContent = "로그인 완료";
+        if (!nickInput.value) {
+          nickInput.value = user.email.split("@")[0].slice(0, 12);
+        }
+      } else {
+        loggedOutBox.style.display = "flex";
+        loggedInBox.style.display = "none";
+        badge.textContent = "로그아웃 상태";
+        stateLabel.textContent = "이메일 & 비밀번호";
+      }
+    }
+
+    async function signIn() {
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
+
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) return setAuthMsg(`로그인 실패: ${error.message}`);
+      setAuthMsg("로그인되었습니다.");
+      document.getElementById("auth-password").value = "";
+    }
+
+    async function signUp() {
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
+
+      const { data, error } = await db.auth.signUp({ email, password });
+      if (error) return setAuthMsg(`회원가입 실패: ${error.message}`);
+
+      if (data.session) {
+        setAuthMsg("회원가입 및 로그인이 완료되었습니다.");
+      } else {
+        setAuthMsg("가입 완료! 이메일 인증 후 로그인해 주세요.");
+      }
+    }
+
+    async function signOut() {
+      await db.auth.signOut();
+      setAuthMsg("로그아웃되었습니다.");
+    }
+
+    db.auth.onAuthStateChange((_event, session) => {
+      renderAuthUI(session?.user || null);
+      loadTodayLog();
+      loadMessages();
+    });
 
     // 내 캠 제어
     let camStream = null;
@@ -544,8 +682,8 @@
     }
 
     async function loadTodayLog() {
-      const { data } = await db.from("study_logs").select("total_seconds").eq("study_date", getToday()).single();
-      if (data) dbBaseSeconds = data.total_seconds;
+      const { data, error } = await db.from("study_logs").select("total_seconds").eq("study_date", getToday()).single();
+      dbBaseSeconds = (!error && data) ? data.total_seconds : 0;
       renderClock();
     }
 
@@ -555,7 +693,11 @@
       if (wasRunning) toggleRun();
 
       const updatedTotal = dbBaseSeconds + elapsedStudySeconds;
-      await db.from("study_logs").upsert({ study_date: getToday(), total_seconds: updatedTotal });
+      const { error } = await db.from("study_logs").upsert({ study_date: getToday(), total_seconds: updatedTotal });
+      if (error) {
+        if (!silent) alert(`저장 실패 (로그인 여부를 확인하세요): ${error.message}`);
+        return;
+      }
       dbBaseSeconds = updatedTotal;
       elapsedStudySeconds = 0;
       if (mode === "pomodoro") remainingPomo = 25 * 60;
@@ -594,8 +736,12 @@
 
     // 응원 메시지
     async function loadMessages() {
-      const { data } = await db.from("messages").select("*").order("id", { ascending: false }).limit(30);
+      const { data, error } = await db.from("messages").select("*").order("id", { ascending: false }).limit(30);
       const listEl = document.getElementById("msg-list");
+      if (error) {
+        listEl.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">로그인 후 메시지를 볼 수 있습니다.</div>`;
+        return;
+      }
       if (!data || data.length === 0) {
         listEl.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">아직 등록된 응원이 없습니다.</div>`;
         return;
@@ -617,7 +763,8 @@
       const sticker = document.getElementById("sticker").value;
       if (!nickname || !content) return alert("닉네임과 응원 내용을 입력하세요.");
 
-      await db.from("messages").insert([{ nickname, content, sticker }]);
+      const { error } = await db.from("messages").insert([{ nickname, content, sticker }]);
+      if (error) return alert(`등록 실패 (로그인 여부를 확인하세요): ${error.message}`);
       document.getElementById("content").value = "";
       loadMessages();
     }
@@ -630,8 +777,11 @@
 
     renderTodos();
     renderClock();
-    loadTodayLog();
-    loadMessages();
+    db.auth.getSession().then(({ data }) => {
+      renderAuthUI(data?.session?.user || null);
+      loadTodayLog();
+      loadMessages();
+    });
   </script>
 </body>
 </html>
