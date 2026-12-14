@@ -221,7 +221,6 @@
       align-items: center;
       justify-content: space-between;
     }
-    /* 두 캠 화면 동일 비율 + 꽉 채우기 */
     .video-box {
       position: relative;
       width: 100%;
@@ -513,7 +512,6 @@
       </div>
     </header>
 
-    <!-- 로그인 / 회원가입 / 탈퇴 카드 -->
     <section class="auth-card">
       <div class="auth-title">
         <span>계정 로그인</span>
@@ -537,7 +535,6 @@
     </section>
 
     <div class="grid">
-      <!-- 왼쪽: 수빈이 유튜브 영상 + 내 캠 + 타이머 -->
       <section class="card">
         <div class="card-title">
           <span>Study Cam &amp; My Cam</span>
@@ -590,7 +587,6 @@
         </div>
       </section>
 
-      <!-- 오른쪽: 투두리스트 + 공부 캘린더 -->
       <div class="side-stack">
         <section class="card">
           <div class="card-title">
@@ -631,9 +627,10 @@
   <script>
     const SUPABASE_URL = "https://nokkzrgywlegctsgxuie.supabase.co";
     const SUPABASE_KEY = "sb_publishable_Sm5cIMfhLSKwl5kny_5WlQ_nWcXeS_P";
-    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const db = (window.supabase && typeof window.supabase.createClient === "function")
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+      : null;
 
-    // KST 날짜 헬퍼
     function getKstDateParts(offsetDays = 0) {
       const now = new Date(Date.now() + 9 * 3600000 + offsetDays * 86400000);
       return {
@@ -664,7 +661,6 @@
       return `${m}m`;
     }
 
-    // 영통 화면(.cams-grid) 전체화면 제어 (표준 Fullscreen + iOS 폴백)
     let camPseudoFullscreen = false;
 
     function isCamFullscreen() {
@@ -711,9 +707,9 @@
     document.addEventListener("fullscreenchange", syncCamFullscreenUI);
     document.addEventListener("webkitfullscreenchange", syncCamFullscreenUI);
 
-    // 로그인 / 회원가입 / 로그아웃 / 완전 탈퇴
     function setAuthMsg(text, isVerifyAlert = false) {
       const el = document.getElementById("auth-msg");
+      if (!el) return;
       el.textContent = text || "";
       el.classList.toggle("verify-alert", Boolean(isVerifyAlert && text));
     }
@@ -725,20 +721,22 @@
       const stateLabel = document.getElementById("auth-state-label");
 
       if (user) {
-        loggedOutBox.style.display = "none";
-        loggedInBox.style.display = "flex";
-        document.getElementById("logged-in-email").textContent = `${user.email} 님 로그인됨`;
-        badge.textContent = user.email.split("@")[0];
-        stateLabel.textContent = "로그인 완료";
+        if (loggedOutBox) loggedOutBox.style.display = "none";
+        if (loggedInBox) loggedInBox.style.display = "flex";
+        const emailEl = document.getElementById("logged-in-email");
+        if (emailEl) emailEl.textContent = `${user.email} 님 로그인됨`;
+        if (badge) badge.textContent = user.email.split("@")[0];
+        if (stateLabel) stateLabel.textContent = "로그인 완료";
       } else {
-        loggedOutBox.style.display = "flex";
-        loggedInBox.style.display = "none";
-        badge.textContent = "로그아웃 상태";
-        stateLabel.textContent = "이메일 & 비밀번호";
+        if (loggedOutBox) loggedOutBox.style.display = "flex";
+        if (loggedInBox) loggedInBox.style.display = "none";
+        if (badge) badge.textContent = "로그아웃 상태";
+        if (stateLabel) stateLabel.textContent = "이메일 & 비밀번호";
       }
     }
 
     async function signIn() {
+      if (!db) return setAuthMsg("Supabase 연결을 불러오지 못했습니다.");
       const email = document.getElementById("auth-email").value.trim();
       const password = document.getElementById("auth-password").value;
       if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
@@ -755,6 +753,7 @@
     }
 
     async function signUp() {
+      if (!db) return setAuthMsg("Supabase 연결을 불러오지 못했습니다.");
       const email = document.getElementById("auth-email").value.trim();
       const password = document.getElementById("auth-password").value;
       if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
@@ -778,9 +777,29 @@
     }
 
     async function signOut() {
+      if (!db) return;
       await db.auth.signOut();
       setAuthMsg("로그아웃되었습니다.");
     }
+
+    const LOCAL_TODO_KEY = "soobin_todos_cache";
+    const TIMER_STATE_KEY = "soobin_timer_state";
+    let todos = JSON.parse(localStorage.getItem(LOCAL_TODO_KEY) || "[]");
+    let serverTodosEnabled = true;
+
+    let mode = "stopwatch";
+    let sessionSeconds = 0;
+    let unsavedSeconds = 0;
+    let remainingPomo = 25 * 60;
+    let running = false;
+    let timerId = null;
+    let dbBaseSeconds = 0;
+    let savingLog = false;
+
+    let calYear = todayInfo.year;
+    let calMonth = todayInfo.month;
+    let selectedDate = todayInfo.iso;
+    let studyMap = {};
 
     function clearLocalRecords() {
       localStorage.removeItem(LOCAL_TODO_KEY);
@@ -794,6 +813,7 @@
     }
 
     async function deleteAccount() {
+      if (!db) return setAuthMsg("Supabase 연결을 불러오지 못했습니다.");
       const { data: sessionData } = await db.auth.getSession();
       const user = sessionData?.session?.user;
       if (!user) {
@@ -801,8 +821,7 @@
       }
 
       const confirmed = window.confirm(
-        "정말 회원 탈퇴하시겠습니까?
-계정과 데이터가 삭제되며 복구할 수 없습니다."
+        "정말 회원 탈퇴하시겠습니까?\n계정과 데이터가 삭제되며 복구할 수 없습니다."
       );
       if (!confirmed) return;
 
@@ -838,13 +857,6 @@
       }
     }
 
-    db.auth.onAuthStateChange((_event, session) => {
-      renderAuthUI(session?.user || null);
-      loadStudyLogsForMonth();
-      loadTodosFromServer();
-    });
-
-    // 내 캠 제어
     let camStream = null;
     let facingMode = "user";
 
@@ -866,7 +878,7 @@
         offMsg.style.display = "none";
         btn.textContent = "내 캠 끄기";
         stateText.textContent = "ON";
-      } catch (err) {
+      } catch (_err) {
         alert("카메라 권한을 허용해 주세요.");
       }
     }
@@ -881,11 +893,13 @@
       const btn = document.getElementById("my-cam-btn");
       const stateText = document.getElementById("cam-state-text");
 
-      video.srcObject = null;
-      video.classList.remove("active");
-      offMsg.style.display = "block";
-      btn.textContent = "내 캠 켜기";
-      stateText.textContent = "OFF";
+      if (video) {
+        video.srcObject = null;
+        video.classList.remove("active");
+      }
+      if (offMsg) offMsg.style.display = "block";
+      if (btn) btn.textContent = "내 캠 켜기";
+      if (stateText) stateText.textContent = "OFF";
     }
 
     function toggleMyCam() {
@@ -897,22 +911,6 @@
       facingMode = facingMode === "user" ? "environment" : "user";
       if (camStream) await openMyCam();
     }
-
-    // 타이머 & 스톱워치 저장/복원 상태
-    const TIMER_STATE_KEY = "soobin_timer_state";
-    let mode = "stopwatch";
-    let sessionSeconds = 0;
-    let unsavedSeconds = 0;
-    let remainingPomo = 25 * 60;
-    let running = false;
-    let timerId = null;
-    let dbBaseSeconds = 0;
-    let savingLog = false;
-
-    let calYear = todayInfo.year;
-    let calMonth = todayInfo.month;
-    let selectedDate = todayInfo.iso;
-    let studyMap = {};
 
     function saveTimerStateLocal() {
       localStorage.setItem(TIMER_STATE_KEY, JSON.stringify({
@@ -943,7 +941,8 @@
     }
 
     function setAutoSaveStatus(text) {
-      document.getElementById("auto-save-status").textContent = text;
+      const el = document.getElementById("auto-save-status");
+      if (el) el.textContent = text;
     }
 
     function formatTime(sec) {
@@ -961,15 +960,20 @@
 
     function renderClock() {
       const clockEl = document.getElementById("clock");
-      clockEl.textContent = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
+      if (clockEl) {
+        clockEl.textContent = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
+      }
 
       const totalToday = dbBaseSeconds + unsavedSeconds;
-      document.getElementById("today-total").textContent = formatHM(totalToday);
+      const todayEl = document.getElementById("today-total");
+      if (todayEl) todayEl.textContent = formatHM(totalToday);
 
       const statusEl = document.getElementById("live-status");
-      statusEl.innerHTML = running
-        ? `<span class="dot"></span><span>FOCUSING</span>`
-        : `<span class="dot" style="background:#9ca3af"></span><span>STANDBY</span>`;
+      if (statusEl) {
+        statusEl.innerHTML = running
+          ? `<span class="dot"></span><span>FOCUSING</span>`
+          : `<span class="dot" style="background:#9ca3af"></span><span>STANDBY</span>`;
+      }
 
       renderSelectedSummary();
     }
@@ -990,12 +994,12 @@
         clearInterval(timerId);
         timerId = null;
         running = false;
-        btn.textContent = "시작";
+        if (btn) btn.textContent = "시작";
         saveTimerStateLocal();
         syncStudyLogToServer();
       } else {
         running = true;
-        btn.textContent = "일시정지";
+        if (btn) btn.textContent = "일시정지";
         timerId = setInterval(() => {
           sessionSeconds++;
           unsavedSeconds++;
@@ -1017,6 +1021,7 @@
     }
 
     async function loadStudyLogsForMonth() {
+      if (!db) return;
       const firstDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-01`;
       const lastDayNum = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
       const lastDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
@@ -1038,7 +1043,7 @@
       if (studyMap[todayStr] !== undefined) {
         dbBaseSeconds = studyMap[todayStr];
       } else if (calYear === todayInfo.year && calMonth === todayInfo.month) {
-        const { data: todayRow } = await db.from("study_logs").select("total_seconds").eq("study_date", todayStr).single();
+        const { data: todayRow } = await db.from("study_logs").select("total_seconds").eq("study_date", todayStr).maybeSingle();
         dbBaseSeconds = todayRow ? (todayRow.total_seconds || 0) : 0;
       }
 
@@ -1052,7 +1057,7 @@
     }
 
     async function syncStudyLogToServer() {
-      if (unsavedSeconds <= 0 || savingLog) return;
+      if (!db || unsavedSeconds <= 0 || savingLog) return;
       savingLog = true;
 
       const delta = unsavedSeconds;
@@ -1062,7 +1067,7 @@
         .from("study_logs")
         .select("total_seconds")
         .eq("study_date", todayStr)
-        .single();
+        .maybeSingle();
 
       const currentServerSec = latestRow ? (latestRow.total_seconds || 0) : dbBaseSeconds;
       const nextTotal = currentServerSec + delta;
@@ -1100,10 +1105,10 @@
       syncStudyLogToServer();
     });
 
-    // 캘린더 렌더링
     function renderCalendar() {
       const labelEl = document.getElementById("cal-month-label");
       const gridEl = document.getElementById("cal-grid");
+      if (!labelEl || !gridEl) return;
       labelEl.textContent = `${calYear}년 ${calMonth + 1}월`;
 
       const firstWeekday = new Date(Date.UTC(calYear, calMonth, 1)).getUTCDay();
@@ -1156,26 +1161,24 @@
     function renderSelectedSummary() {
       const labelEl = document.getElementById("selected-date-label");
       const timeEl = document.getElementById("selected-date-time");
+      if (!labelEl || !timeEl) return;
       const isToday = selectedDate === getToday();
       labelEl.textContent = isToday ? `${selectedDate} (오늘)` : selectedDate;
       timeEl.textContent = formatHM(getLiveDateSeconds(selectedDate));
     }
-
-    // 투두리스트 (서버 + 로컬 백업 저장)
-    const LOCAL_TODO_KEY = "soobin_todos_cache";
-    let todos = JSON.parse(localStorage.getItem(LOCAL_TODO_KEY) || "[]");
-    let serverTodosEnabled = true;
 
     function saveLocalTodos() {
       localStorage.setItem(LOCAL_TODO_KEY, JSON.stringify(todos));
     }
 
     function setTodoSyncStatus(text) {
-      document.getElementById("todo-sync-status").textContent = text;
+      const el = document.getElementById("todo-sync-status");
+      if (el) el.textContent = text;
     }
 
     function renderTodos() {
       const el = document.getElementById("todo-list");
+      if (!el) return;
       if (!todos.length) {
         el.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">등록된 할 일이 없습니다.</div>`;
         return;
@@ -1189,6 +1192,7 @@
     }
 
     async function loadTodosFromServer() {
+      if (!db) return;
       const { data, error } = await db
         .from("todos")
         .select("id, text, done")
@@ -1214,7 +1218,7 @@
       if (!val) return;
       input.value = "";
 
-      if (serverTodosEnabled) {
+      if (db && serverTodosEnabled) {
         const { data, error } = await db
           .from("todos")
           .insert([{ text: val, done: false }])
@@ -1243,7 +1247,7 @@
       saveLocalTodos();
       renderTodos();
 
-      if (serverTodosEnabled && item.id) {
+      if (db && serverTodosEnabled && item.id) {
         const { error } = await db
           .from("todos")
           .update({ done: nextDone })
@@ -1259,7 +1263,7 @@
       saveLocalTodos();
       renderTodos();
 
-      if (serverTodosEnabled && item.id) {
+      if (db && serverTodosEnabled && item.id) {
         const { error } = await db
           .from("todos")
           .delete()
@@ -1279,11 +1283,22 @@
     renderCalendar();
     renderClock();
     syncCamFullscreenUI();
-    db.auth.getSession().then(({ data }) => {
-      renderAuthUI(data?.session?.user || null);
-      loadStudyLogsForMonth();
-      loadTodosFromServer();
-    });
+
+    if (db) {
+      db.auth.onAuthStateChange((_event, session) => {
+        renderAuthUI(session?.user || null);
+        loadStudyLogsForMonth();
+        loadTodosFromServer();
+      });
+
+      db.auth.getSession().then(({ data }) => {
+        renderAuthUI(data?.session?.user || null);
+        loadStudyLogsForMonth();
+        loadTodosFromServer();
+      });
+    } else {
+      setAuthMsg("Supabase 클라이언트를 불러오지 못해 로컬 모드로 동작 중입니다.");
+    }
   </script>
 </body>
 </html>
