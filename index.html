@@ -178,7 +178,7 @@
       background: #090d16;
       border-radius: 0;
       grid-template-columns: 1fr 1fr;
-      align-items: center;
+      align-items: stretch;
     }
     @media (max-width: 720px) {
       .cams-grid.cam-fullscreen {
@@ -231,6 +231,13 @@
       align-items: center;
       justify-content: center;
       user-select: none;
+    }
+    /* 수빈이 영상: 가로 비율 무관하게 세로 높이 꽉 채움 */
+    .cam-slot.soobin-slot .video-box {
+      aspect-ratio: auto;
+      flex: 1;
+      height: 100%;
+      min-height: 220px;
     }
     .video-box iframe {
       width: 100%;
@@ -541,7 +548,7 @@
         <div class="cams-grid" id="cams-grid">
           <button type="button" class="secondary cam-exit-float" onclick="toggleCamFullscreen()">전체화면 닫기</button>
 
-          <div class="cam-slot">
+          <div class="cam-slot soobin-slot">
             <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
             <div class="video-box">
               <iframe
