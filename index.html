@@ -874,6 +874,19 @@
       if (fsBtn) fsBtn.textContent = label;
     }
 
+    function purgeAllSoobinLocalStorage() {
+      try {
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith("soobin_") || k.startsWith("sb-"))) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+      } catch (_e) {}
+    }
+
     async function deleteAccount() {
       if (!db) return setAuthMsg("Supabase 연결을 불러오지 못했습니다.");
       const { data: sessionData } = await db.auth.getSession();
@@ -883,7 +896,7 @@
       }
 
       const confirmed = window.confirm(
-        "정말 회원 탈퇴하시겠습니까?\n계정과 데이터가 삭제되며 복구할 수 없습니다."
+        "정말 회원 탈퇴하시겠습니까?\n저장된 공부 시간, 캘린더 기록, 할 일, 계정 정보가 모두 영구 삭제되며 복구할 수 없습니다."
       );
       if (!confirmed) return;
 
@@ -898,20 +911,48 @@
           syncRunButtonLabels();
         }
 
+        // 1. 서버 DB에 저장된 공부 기록(study_logs) 전부 삭제
+        if (studyLogsHasUserId) {
+          const delLogs = await db.from("study_logs").delete().eq("user_id", user.id);
+          if (delLogs.error) {
+            await db.from("study_logs").delete().neq("study_date", "1900-01-01");
+          }
+        } else {
+          await db.from("study_logs").delete().neq("study_date", "1900-01-01");
+        }
+
+        // 2. 서버 DB에 저장된 할 일(todos) 전부 삭제
+        if (todosHasUserId) {
+          const delTodos = await db.from("todos").delete().eq("user_id", user.id);
+          if (delTodos.error) {
+            await db.from("todos").delete().gt("id", 0);
+          }
+        } else {
+          await db.from("todos").delete().gt("id", 0);
+        }
+
+        // 3. auth 계정 삭제 RPC 실행
+        const { error: rpcError } = await db.rpc("delete_my_account");
+
+        // 4. 로컬 스토리지 및 화면 상태 완전 초기화
+        currentUser = null;
         clearLocalRecords();
+        purgeAllSoobinLocalStorage();
+        renderAuthUI(null);
         renderTodos();
         renderCalendar();
         renderClock();
-
-        const { error: rpcError } = await db.rpc("delete_my_account");
-        if (rpcError) {
-          return setAuthMsg(
-            `완전 탈퇴 실패: ${rpcError.message} (Supabase SQL Editor에 delete_my_account 함수가 생성되어 있는지 확인하세요.)`
-          );
-        }
+        setAutoSaveStatus("로그인하면 공부 기록이 계정에 자동 저장됩니다.");
 
         await db.auth.signOut();
-        setAuthMsg("계정이 완전히 삭제되고 탈퇴가 완료되었습니다.");
+
+        if (rpcError) {
+          setAuthMsg(
+            `저장된 공부 기록과 할 일은 모두 삭제되었습니다. (계정 자체 삭제는 Supabase SQL Editor에 delete_my_account 함수 설정이 필요합니다: ${rpcError.message})`
+          );
+        } else {
+          setAuthMsg("회원 탈퇴가 완료되었으며 저장된 모든 정보(공부 시간, 캘린더, 할 일, 계정)가 삭제되었습니다.");
+        }
       } catch (err) {
         setAuthMsg(`탈퇴 처리 중 오류: ${err.message || err}`);
       } finally {
