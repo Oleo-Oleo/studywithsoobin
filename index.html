@@ -26,15 +26,6 @@
       display: flex;
       justify-content: center;
     }
-    body.fullscreen-mode {
-      padding: 16px;
-      background: var(--bg);
-      display: block;
-    }
-    body.fullscreen-mode .wrap {
-      max-width: none;
-      width: 100%;
-    }
     .wrap {
       width: 100%;
       max-width: 1020px;
@@ -157,21 +148,69 @@
       justify-content: space-between;
       gap: 8px;
     }
+    .title-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
 
-    /* 수빈이 영상 + 내 캠 듀얼 뷰 */
+    /* 수빈이 영상 + 내 캠 듀얼 뷰 (영통 화면) */
     .cams-grid {
+      position: relative;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 12px;
       margin-bottom: 10px;
+      background: var(--card);
+      border-radius: 16px;
     }
     @media (max-width: 580px) {
       .cams-grid { grid-template-columns: 1fr; }
+    }
+    .cams-grid.cam-fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      width: 100vw;
+      height: 100dvh;
+      margin: 0;
+      padding: 56px 16px 16px;
+      background: #090d16;
+      border-radius: 0;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+    }
+    @media (max-width: 720px) {
+      .cams-grid.cam-fullscreen {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+        padding-top: 52px;
+      }
+    }
+    .cams-grid.cam-fullscreen .cam-label {
+      color: #e5e7eb;
+    }
+    .cams-grid.cam-fullscreen .video-box {
+      height: 100%;
+      aspect-ratio: auto;
+      min-height: 0;
+    }
+    .cam-exit-float {
+      display: none;
+      position: fixed;
+      top: 12px;
+      right: 16px;
+      z-index: 10000;
+    }
+    .cams-grid.cam-fullscreen .cam-exit-float {
+      display: inline-flex;
     }
     .cam-slot {
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-height: 0;
+      height: 100%;
     }
     .cam-label {
       font-size: 12px;
@@ -462,7 +501,6 @@
           <span class="dot"></span>
           <span>STUDYING</span>
         </div>
-        <button type="button" class="secondary" id="fullscreen-btn" onclick="toggleFullscreen()">전체 화면</button>
       </div>
     </header>
 
@@ -494,10 +532,15 @@
       <section class="card">
         <div class="card-title">
           <span>Study Cam &amp; My Cam</span>
-          <span style="font-size:12px; color:var(--sub); font-weight:600;">LIVE CAM</span>
+          <div class="title-actions">
+            <button type="button" class="secondary" style="padding:6px 11px; font-size:12px;" id="cam-fs-btn" onclick="toggleCamFullscreen()">영통 전체화면</button>
+            <span style="font-size:12px; color:var(--sub); font-weight:600;">LIVE CAM</span>
+          </div>
         </div>
 
-        <div class="cams-grid">
+        <div class="cams-grid" id="cams-grid">
+          <button type="button" class="secondary cam-exit-float" onclick="toggleCamFullscreen()">전체화면 닫기</button>
+
           <div class="cam-slot">
             <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
             <div class="video-box">
@@ -613,50 +656,54 @@
       return `${m}m`;
     }
 
-    // 전체 화면 제어 (표준 Fullscreen + iOS 사파리 폴백)
-    let pseudoFullscreen = false;
+    // 영통 화면(.cams-grid) 전체화면 제어 (표준 Fullscreen + iOS 폴백)
+    let camPseudoFullscreen = false;
 
-    function isAnyFullscreen() {
-      return Boolean(document.fullscreenElement || document.webkitFullscreenElement || pseudoFullscreen);
+    function isCamFullscreen() {
+      const camsEl = document.getElementById("cams-grid");
+      const fsTarget = document.fullscreenElement || document.webkitFullscreenElement;
+      return Boolean((camsEl && fsTarget === camsEl) || camPseudoFullscreen);
     }
 
-    function syncFullscreenButton() {
-      const btn = document.getElementById("fullscreen-btn");
-      if (!btn) return;
-      const active = isAnyFullscreen();
-      btn.textContent = active ? "전체 화면 닫기" : "전체 화면";
-      document.body.classList.toggle("fullscreen-mode", active);
+    function syncCamFullscreenUI() {
+      const camsEl = document.getElementById("cams-grid");
+      const btn = document.getElementById("cam-fs-btn");
+      const active = isCamFullscreen();
+      if (camsEl) camsEl.classList.toggle("cam-fullscreen", active);
+      if (btn) btn.textContent = active ? "전체화면 닫기" : "영통 전체화면";
     }
 
-    async function toggleFullscreen() {
-      const target = document.documentElement;
+    async function toggleCamFullscreen() {
+      const camsEl = document.getElementById("cams-grid");
+      if (!camsEl) return;
+
       try {
-        if (!isAnyFullscreen()) {
-          if (target.requestFullscreen) {
-            await target.requestFullscreen();
-          } else if (target.webkitRequestFullscreen) {
-            target.webkitRequestFullscreen();
+        if (!isCamFullscreen()) {
+          if (camsEl.requestFullscreen) {
+            await camsEl.requestFullscreen();
+          } else if (camsEl.webkitRequestFullscreen) {
+            camsEl.webkitRequestFullscreen();
           } else {
-            pseudoFullscreen = true;
+            camPseudoFullscreen = true;
           }
         } else {
-          if (document.exitFullscreen && document.fullscreenElement) {
-            await document.exitFullscreen();
-          } else if (document.webkitExitFullscreen && document.webkitFullscreenElement) {
-            document.webkitExitFullscreen();
+          const fsTarget = document.fullscreenElement || document.webkitFullscreenElement;
+          if (fsTarget === camsEl) {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
           }
-          pseudoFullscreen = false;
+          camPseudoFullscreen = false;
         }
       } catch (_err) {
-        pseudoFullscreen = !pseudoFullscreen;
+        camPseudoFullscreen = !camPseudoFullscreen;
       }
-      syncFullscreenButton();
+      syncCamFullscreenUI();
     }
 
-    document.addEventListener("fullscreenchange", syncFullscreenButton);
-    document.addEventListener("webkitfullscreenchange", syncFullscreenButton);
+    document.addEventListener("fullscreenchange", syncCamFullscreenUI);
+    document.addEventListener("webkitfullscreenchange", syncCamFullscreenUI);
 
-    // 로그인 / 회원가입 / 로그아웃 / 탈퇴
+    // 로그인 / 회원가입 / 로그아웃 / 완전 탈퇴
     function setAuthMsg(text, isVerifyAlert = false) {
       const el = document.getElementById("auth-msg");
       el.textContent = text || "";
@@ -727,7 +774,7 @@
       }
 
       const confirmed = window.confirm(
-        "정말 탈퇴하시겠습니까?\n로컬 타이머·할 일 데이터가 초기화되고 로그아웃됩니다.\n(Auth 계정 완전 삭제는 Supabase 서버 함수 연결 시 반영됩니다.)"
+        "정말 회원 탈퇴하시겠습니까?\n계정과 데이터가 삭제되며 복구할 수 없습니다."
       );
       if (!confirmed) return;
 
@@ -742,10 +789,12 @@
           document.getElementById("start-btn").textContent = "시작";
         }
 
-        // 서버 쪽 todos 레코드 삭제 시도 (컬럼/RLS 상황에 따라 실패해도 중단하지 않음)
-        try {
-          await db.from("todos").delete().eq("user_id", user.id);
-        } catch (_dbErr) {}
+        const { error: rpcError } = await db.rpc("delete_my_account");
+        if (rpcError) {
+          return setAuthMsg(
+            `완전 탈퇴 실패: ${rpcError.message} (Supabase SQL Editor에 delete_my_account 함수가 생성되어 있는지 확인하세요.)`
+          );
+        }
 
         localStorage.removeItem(LOCAL_TODO_KEY);
         localStorage.removeItem(TIMER_STATE_KEY);
@@ -756,16 +805,11 @@
         dbBaseSeconds = 0;
         studyMap = {};
 
-        const { error: signOutError } = await db.auth.signOut();
+        await db.auth.signOut();
         renderTodos();
         renderCalendar();
         renderClock();
-
-        if (signOutError) {
-          setAuthMsg(`로컬 데이터는 초기화되었으나 로그아웃 중 오류가 발생했습니다: ${signOutError.message}`);
-        } else {
-          setAuthMsg("탈퇴 처리 및 로그아웃이 완료되었습니다. (Auth 사용자 영구 삭제는 Edge Function/RPC 설정 필요)");
-        }
+        setAuthMsg("계정이 완전히 삭제되고 탈퇴가 완료되었습니다.");
       } catch (err) {
         setAuthMsg(`탈퇴 처리 중 오류: ${err.message || err}`);
       } finally {
@@ -1224,7 +1268,7 @@
     renderTodos();
     renderCalendar();
     renderClock();
-    syncFullscreenButton();
+    syncCamFullscreenUI();
     db.auth.getSession().then(({ data }) => {
       renderAuthUI(data?.session?.user || null);
       loadStudyLogsForMonth();
