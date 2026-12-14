@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study With Soobin 💖</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #fff5f8;
+      --card: #ffffff;
+      --primary: #ff7aa2;
+      --primary-dark: #e85d87;
+      --text: #333333;
+      --sub: #888888;
+    }
+    * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+      display: flex; justify-content: center;
+    }
+    .container { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--card); border-radius: 20px; padding: 24px;
+      box-shadow: 0 8px 20px rgba(255, 122, 162, 0.12);
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; text-align: center; color: var(--primary-dark); }
+    .subtitle { text-align: center; font-size: 13px; color: var(--sub); margin-bottom: 16px; }
+    
+    /* 타이머 */
+    .timer-display {
+      font-size: 52px; font-weight: 800; text-align: center;
+      margin: 10px 0; font-variant-numeric: tabular-nums;
+    }
+    .today-total { text-align: center; font-size: 14px; color: var(--primary-dark); font-weight: 600; margin-bottom: 16px; }
+    .btn-group { display: flex; gap: 8px; justify-content: center; }
+    button {
+      border: none; border-radius: 12px; padding: 12px 20px; font-size: 15px;
+      font-weight: 700; cursor: pointer; transition: 0.2s;
+    }
+    .btn-start { background: var(--primary); color: white; flex: 2; }
+    .btn-start:hover { background: var(--primary-dark); }
+    .btn-reset { background: #f1f1f1; color: #555; flex: 1; }
+
+    /* 투두리스트 */
+    .todo-input-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    input, select {
+      border: 1.5px solid #eee; border-radius: 10px; padding: 10px 12px;
+      font-size: 14px; outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+    .todo-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 4px; border-bottom: 1px solid #f5f5f5; font-size: 14px;
+    }
+    .todo-item.done span { text-decoration: line-through; color: #bbb; }
+
+    /* 응원 방명록 */
+    .msg-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    .msg-row { display: flex; gap: 8px; }
+    .msg-list { display: flex; flex-direction: column; gap: 10px; max-height: 300px; overflow-y: auto; }
+    .msg-card {
+      background: #fff9fb; border: 1px solid #ffe3ec; border-radius: 14px; padding: 12px;
+    }
+    .msg-header { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .msg-body { margin: 0; font-size: 14px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 헤더 & 타이머 -->
+    <div class="card">
+      <h1>✨ Study With Soobin ✨</h1>
+      <div class="subtitle">수빈이와 함께 오늘도 열공하기!</div>
+      <div class="timer-display" id="timer">00:00:00</div>
+      <div class="today-total">오늘 누적 공부: <span id="total-time">0시간 0분</span></div>
+      <div class="btn-group">
+        <button class="btn-start" id="toggle-btn" onclick="toggleTimer()">공부 시작</button>
+        <button class="btn-reset" onclick="saveAndReset()">기록 저장</button>
+      </div>
+    </div>
+
+    <!-- 오늘의 할 일 (브라우저 저장) -->
+    <div class="card">
+      <h3 style="margin:0 0 12px; font-size:16px;">📝 오늘의 투두리스트</h3>
+      <div class="todo-input-row">
+        <input type="text" id="todo-input" placeholder="할 일을 입력하세요" style="flex:1" onkeypress="if(event.key==='Enter') addTodo()">
+        <button class="btn-start" style="flex:0; padding:10px 16px;" onclick="addTodo()">+</button>
+      </div>
+      <div id="todo-list"></div>
+    </div>
+
+    <!-- 실시간 응원 방명록 (DB 연동) -->
+    <div class="card">
+      <h3 style="margin:0 0 12px; font-size:16px;">💌 수빈이 응원하기</h3>
+      <div class="msg-form">
+        <div class="msg-row">
+          <select id="sticker">
+            <option value="💖">💖</option>
+            <option value="🔥">🔥</option>
+            <option value="🍀">🍀</option>
+            <option value="📚">📚</option>
+            <option value="🍓">🍓</option>
+          </select>
+          <input type="text" id="nickname" placeholder="닉네임" style="flex:1" maxlength="12">
+        </div>
+        <div class="msg-row">
+          <input type="text" id="content" placeholder="응원 한마디를 남겨주세요!" style="flex:1" maxlength="100" onkeypress="if(event.key==='Enter') sendMessage()">
+          <button class="btn-start" style="flex:0; padding:10px 16px;" onclick="sendMessage()">등록</button>
+        </div>
+      </div>
+      <div class="msg-list" id="msg-list">불러오는 중...</div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://nokkzrgywlegctsgxuie.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_Sm5cIMfhLSKwl5kny_5WlQ_nWcXeS_P";
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // 1. 타이머 & 공부 시간 누적 로직
+    let seconds = 0;
+    let interval = null;
+    let todayTotalSeconds = 0;
+    const getToday = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+
+    function formatHMS(sec) {
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function updateTotalDisplay() {
+      const total = todayTotalSeconds + seconds;
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      document.getElementById('total-time').innerText = `${h}시간 ${m}분`;
+    }
+
+    function toggleTimer() {
+      const btn = document.getElementById('toggle-btn');
+      if (interval) {
+        clearInterval(interval);
+        interval = null;
+        btn.innerText = "다시 시작";
+      } else {
+        interval = setInterval(() => {
+          seconds++;
+          document.getElementById('timer').innerText = formatHMS(seconds);
+          updateTotalDisplay();
+        }, 1000);
+        btn.innerText = "일시정지";
+      }
+    }
+
+    async function loadTodayStudy() {
+      const { data } = await db.from('study_logs').select('total_seconds').eq('study_date', getToday()).single();
+      if (data) todayTotalSeconds = data.total_seconds;
+      updateTotalDisplay();
+    }
+
+    async function saveAndReset() {
+      if (seconds === 0) return;
+      clearInterval(interval);
+      interval = null;
+      const newTotal = todayTotalSeconds + seconds;
+      await db.from('study_logs').upsert({ study_date: getToday(), total_seconds: newTotal });
+      todayTotalSeconds = newTotal;
+      seconds = 0;
+      document.getElementById('timer').innerText = "00:00:00";
+      document.getElementById('toggle-btn').innerText = "공부 시작";
+      updateTotalDisplay();
+      alert("오늘 공부 시간이 저장되었습니다!");
+    }
+
+    // 2. 투두리스트 (로컬 저장)
+    let todos = JSON.parse(localStorage.getItem('soobin_todos') || '[]');
+    function renderTodos() {
+      const list = document.getElementById('todo-list');
+      list.innerHTML = todos.map((t, i) => `
+        <div class="todo-item ${t.done ? 'done' : ''}">
+          <span onclick="toggleTodo(${i})" style="cursor:pointer; flex:1;">${t.done ? '✅' : '⬜'} ${t.text}</span>
+          <span onclick="deleteTodo(${i})" style="cursor:pointer; color:#ccc; font-size:12px;">삭제</span>
+        </div>
+      `).join('');
+      localStorage.setItem('soobin_todos', JSON.stringify(todos));
+    }
+    function addTodo() {
+      const input = document.getElementById('todo-input');
+      if (!input.value.trim()) return;
+      todos.push({ text: input.value.trim(), done: false });
+      input.value = '';
+      renderTodos();
+    }
+    function toggleTodo(i) { todos[i].done = !todos[i].done; renderTodos(); }
+    function deleteTodo(i) { todos.splice(i, 1); renderTodos(); }
+
+    // 3. 응원 방명록 (Supabase 연동)
+    async function loadMessages() {
+      const { data } = await db.from('messages').select('*').order('id', { ascending: false }).limit(30);
+      const list = document.getElementById('msg-list');
+      if (!data || data.length === 0) {
+        list.innerHTML = '<div style="text-align:center; color:#aaa; font-size:13px;">첫 응원 메시지를 남겨주세요!</div>';
+        return;
+      }
+      list.innerHTML = data.map(m => `
+        <div class="msg-card">
+          <div class="msg-header">
+            <strong>${m.sticker} ${escapeHtml(m.nickname)}</strong>
+            <span style="color:#aaa; font-size:11px;">${new Date(m.created_at).toLocaleDateString()}</span>
+          </div>
+          <p class="msg-body">${escapeHtml(m.content)}</p>
+        </div>
+      `).join('');
+    }
+
+    async function sendMessage() {
+      const nickname = document.getElementById('nickname').value.trim();
+      const content = document.getElementById('content').value.trim();
+      const sticker = document.getElementById('sticker').value;
+      if (!nickname || !content) return alert("닉네임과 응원 내용을 모두 적어주세요!");
+
+      await db.from('messages').insert([{ nickname, content, sticker }]);
+      document.getElementById('content').value = '';
+      loadMessages();
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    // 초기 실행
+    renderTodos();
+    loadTodayStudy();
+    loadMessages();
+  </script>
+</body>
+</html>
