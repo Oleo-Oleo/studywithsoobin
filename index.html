@@ -696,7 +696,8 @@
 
     // 타이머 & 공부 기록 자동 저장 상태
     let mode = "stopwatch";
-    let elapsedStudySeconds = 0; // 아직 DB에 반영되지 않은 미저장 공부 초
+    let sessionSeconds = 0;   // 현재 타이머 시계에 표시되는 시간 (저장 시에도 초기화 안 됨)
+    let unsavedSeconds = 0;   // 아직 서버 DB에 더하지 않은 새 공부 초
     let remainingPomo = 25 * 60;
     let running = false;
     let timerId = null;
@@ -722,14 +723,14 @@
 
     function getLiveDateSeconds(isoDate) {
       const base = studyMap[isoDate] ?? (isoDate === getToday() ? dbBaseSeconds : 0);
-      return isoDate === getToday() ? base + elapsedStudySeconds : base;
+      return isoDate === getToday() ? base + unsavedSeconds : base;
     }
 
     function renderClock() {
       const clockEl = document.getElementById("clock");
-      clockEl.textContent = mode === "stopwatch" ? formatTime(elapsedStudySeconds) : formatTime(remainingPomo);
+      clockEl.textContent = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
 
-      const totalToday = dbBaseSeconds + elapsedStudySeconds;
+      const totalToday = dbBaseSeconds + unsavedSeconds;
       document.getElementById("today-total").textContent = formatHM(totalToday);
 
       const statusEl = document.getElementById("live-status");
@@ -761,7 +762,8 @@
         running = true;
         btn.textContent = "일시정지";
         timerId = setInterval(() => {
-          elapsedStudySeconds++;
+          sessionSeconds++;
+          unsavedSeconds++;
           if (mode === "pomodoro") {
             remainingPomo--;
             if (remainingPomo <= 0) {
@@ -770,7 +772,7 @@
             }
           }
           renderClock();
-          if (elapsedStudySeconds > 0 && elapsedStudySeconds % 10 === 0) {
+          if (unsavedSeconds > 0 && unsavedSeconds % 10 === 0) {
             syncStudyLogToServer();
           }
         }, 1000);
@@ -781,7 +783,8 @@
     async function resetTimer() {
       if (running) toggleRun();
       await syncStudyLogToServer();
-      elapsedStudySeconds = 0;
+      sessionSeconds = 0;
+      unsavedSeconds = 0;
       remainingPomo = 25 * 60;
       renderClock();
       renderCalendar();
@@ -818,13 +821,12 @@
     }
 
     async function syncStudyLogToServer() {
-      if (elapsedStudySeconds <= 0 || savingLog) return;
+      if (unsavedSeconds <= 0 || savingLog) return;
       savingLog = true;
 
-      const delta = elapsedStudySeconds;
+      const delta = unsavedSeconds;
       const todayStr = getToday();
 
-      // 최신 DB 누적값 조회 후 delta만큼 더해 저장
       const { data: latestRow } = await db
         .from("study_logs")
         .select("total_seconds")
@@ -845,7 +847,7 @@
         return;
       }
 
-      elapsedStudySeconds = Math.max(0, elapsedStudySeconds - delta);
+      unsavedSeconds = Math.max(0, unsavedSeconds - delta);
       dbBaseSeconds = nextTotal;
       studyMap[todayStr] = nextTotal;
 
