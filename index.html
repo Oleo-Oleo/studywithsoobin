@@ -181,15 +181,15 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 14px;
+      gap: 16px;
       overflow-y: auto;
     }
     .cams-fullscreen-row {
       width: 100%;
-      max-width: 1280px;
+      max-width: 1520px;
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
       align-items: center;
     }
     @media (max-width: 720px) {
@@ -199,30 +199,31 @@
     }
     .cams-grid.cam-fullscreen .cam-label {
       color: #e5e7eb;
+      font-size: 14px;
     }
-    /* 일반 상태와 전체화면 상태 모두 동일한 4:3 비율 유지 + 박스 꽉 채우기 */
+    /* 일반 상태와 전체화면 상태 모두 동일한 4:3 비율 유지 + 크게 확장 */
     .cams-grid.cam-fullscreen .video-box {
       width: 100%;
       aspect-ratio: 4 / 3;
-      max-height: calc(100dvh - 175px);
+      max-height: calc(100dvh - 155px);
     }
     .cam-fs-timer-bar {
       display: none;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 14px;
       flex-wrap: wrap;
-      padding: 10px 18px;
+      padding: 12px 22px;
       border-radius: 999px;
-      background: rgba(17, 24, 39, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(17, 24, 39, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       color: #f9fafb;
     }
     .cams-grid.cam-fullscreen .cam-fs-timer-bar {
       display: inline-flex;
     }
     .cam-fs-clock {
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 800;
       font-variant-numeric: tabular-nums;
       letter-spacing: 0.5px;
