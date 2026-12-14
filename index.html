@@ -178,7 +178,7 @@
       background: #090d16;
       border-radius: 0;
       grid-template-columns: 1fr 1fr;
-      align-items: stretch;
+      align-items: center;
     }
     @media (max-width: 720px) {
       .cams-grid.cam-fullscreen {
@@ -191,6 +191,7 @@
       color: #e5e7eb;
     }
     .cams-grid.cam-fullscreen .video-box {
+      width: 100%;
       height: 100%;
       aspect-ratio: auto;
       min-height: 0;
@@ -220,10 +221,11 @@
       align-items: center;
       justify-content: space-between;
     }
+    /* 두 캠 화면 동일 비율 + 꽉 채우기 */
     .video-box {
       position: relative;
       width: 100%;
-      aspect-ratio: 16 / 10;
+      aspect-ratio: 4 / 3;
       background: #0f172a;
       border-radius: 14px;
       overflow: hidden;
@@ -232,19 +234,14 @@
       justify-content: center;
       user-select: none;
     }
-    /* 수빈이 영상: 가로 비율 무관하게 세로 높이 꽉 채움 */
-    .cam-slot.soobin-slot .video-box {
-      aspect-ratio: auto;
-      flex: 1;
-      height: 100%;
-      min-height: 220px;
-    }
     .video-box iframe {
       width: 100%;
       height: 100%;
       display: block;
       border: none;
       pointer-events: none;
+      transform: scale(1.18);
+      transform-origin: center center;
     }
     .video-box video {
       width: 100%;
@@ -255,7 +252,8 @@
     }
     #my-cam { display: none; }
     #my-cam.active { display: block; }
-    #my-cam.mirror { transform: scaleX(-1); }
+    #my-cam.mirror { transform: scaleX(-1) scale(1.04); }
+    #my-cam:not(.mirror) { transform: scale(1.04); }
     .cam-off-msg {
       color: #9ca3af;
       font-size: 12px;
@@ -548,7 +546,7 @@
         <div class="cams-grid" id="cams-grid">
           <button type="button" class="secondary cam-exit-float" onclick="toggleCamFullscreen()">전체화면 닫기</button>
 
-          <div class="cam-slot soobin-slot">
+          <div class="cam-slot">
             <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
             <div class="video-box">
               <iframe
@@ -773,6 +771,17 @@
       setAuthMsg("로그아웃되었습니다.");
     }
 
+    function clearLocalRecords() {
+      localStorage.removeItem(LOCAL_TODO_KEY);
+      localStorage.removeItem(TIMER_STATE_KEY);
+      todos = [];
+      sessionSeconds = 0;
+      unsavedSeconds = 0;
+      remainingPomo = 25 * 60;
+      dbBaseSeconds = 0;
+      studyMap = {};
+    }
+
     async function deleteAccount() {
       const { data: sessionData } = await db.auth.getSession();
       const user = sessionData?.session?.user;
@@ -796,6 +805,11 @@
           document.getElementById("start-btn").textContent = "시작";
         }
 
+        clearLocalRecords();
+        renderTodos();
+        renderCalendar();
+        renderClock();
+
         const { error: rpcError } = await db.rpc("delete_my_account");
         if (rpcError) {
           return setAuthMsg(
@@ -803,19 +817,7 @@
           );
         }
 
-        localStorage.removeItem(LOCAL_TODO_KEY);
-        localStorage.removeItem(TIMER_STATE_KEY);
-        todos = [];
-        sessionSeconds = 0;
-        unsavedSeconds = 0;
-        remainingPomo = 25 * 60;
-        dbBaseSeconds = 0;
-        studyMap = {};
-
         await db.auth.signOut();
-        renderTodos();
-        renderCalendar();
-        renderClock();
         setAuthMsg("계정이 완전히 삭제되고 탈퇴가 완료되었습니다.");
       } catch (err) {
         setAuthMsg(`탈퇴 처리 중 오류: ${err.message || err}`);
