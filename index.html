@@ -112,7 +112,7 @@
     /* 2단 그리드 */
     .grid {
       display: grid;
-      grid-template-columns: 1.4fr 1fr;
+      grid-template-columns: 1.35fr 1fr;
       gap: 18px;
       align-items: start;
     }
@@ -185,15 +185,9 @@
       border: none;
       object-fit: cover;
     }
-    #my-cam {
-      display: none;
-    }
-    #my-cam.active {
-      display: block;
-    }
-    #my-cam.mirror {
-      transform: scaleX(-1);
-    }
+    #my-cam { display: none; }
+    #my-cam.active { display: block; }
+    #my-cam.mirror { transform: scaleX(-1); }
     .cam-off-msg {
       color: #9ca3af;
       font-size: 12px;
@@ -303,7 +297,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-height: 220px;
+      max-height: 200px;
       overflow-y: auto;
     }
     .todo-row {
@@ -327,34 +321,94 @@
     }
     .del-btn:hover { color: #ef4444; }
 
-    /* 응원 메시지 */
-    .msg-form {
+    /* 공부 캘린더 */
+    .cal-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .cal-month-label {
+      font-size: 13px;
+      font-weight: 800;
+      min-width: 84px;
+      text-align: center;
+    }
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      margin-bottom: 6px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--sub);
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+    }
+    .cal-day {
+      min-height: 50px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 5px 4px;
+      background: var(--soft);
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      margin-bottom: 12px;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: 0.15s;
     }
-    .msg-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 260px;
-      overflow-y: auto;
+    .cal-day:hover { border-color: var(--primary); }
+    .cal-day.empty {
+      background: transparent;
+      border-color: transparent;
+      cursor: default;
     }
-    .msg-item {
+    .cal-day.empty:hover { border-color: transparent; }
+    .cal-day.has-study {
+      background: #eef2ff;
+      border-color: #c7d2fe;
+    }
+    .cal-day.today {
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+    }
+    .cal-day.selected {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .cal-num {
+      font-size: 11px;
+      font-weight: 700;
+      align-self: flex-start;
+      padding-left: 2px;
+    }
+    .cal-dur {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--primary);
+      line-height: 1.1;
+      text-align: center;
+      word-break: keep-all;
+    }
+    .cal-day.selected .cal-dur { color: #fff; }
+    .cal-summary {
+      margin-top: 10px;
       padding: 10px 12px;
       border-radius: 12px;
       background: var(--soft);
-      border: 1px solid #f1f5f9;
-    }
-    .msg-top {
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--sub);
       display: flex;
       justify-content: space-between;
-      font-size: 12px;
-      margin-bottom: 4px;
+      align-items: center;
     }
-    .msg-date { color: #9ca3af; font-size: 11px; }
-    .msg-text { margin: 0; font-size: 13px; line-height: 1.45; word-break: break-word; }
+    .cal-summary strong { color: var(--text); }
   </style>
 </head>
 <body>
@@ -362,7 +416,7 @@
     <header>
       <div class="brand">
         <div class="brand-title">Study With Soobin</div>
-        <div class="brand-sub">수빈이 영상 + 내 캠으로 같이 공부하는 스터디룸</div>
+        <div class="brand-sub">수빈이 영상 + 내 캠 + 공부 기록 &amp; 캘린더</div>
       </div>
       <div class="header-right">
         <div class="user-info" id="user-badge">로그아웃 상태</div>
@@ -445,7 +499,7 @@
         </div>
       </section>
 
-      <!-- 오른쪽: 투두리스트 + 응원 메시지 -->
+      <!-- 오른쪽: 투두리스트 + 공부 캘린더 -->
       <div class="side-stack">
         <section class="card">
           <div class="card-title"><span>오늘의 할 일</span></div>
@@ -457,23 +511,24 @@
         </section>
 
         <section class="card">
-          <div class="card-title"><span>응원 메시지</span></div>
-          <div class="msg-form">
-            <div class="row">
-              <select id="sticker">
-                <option value="💖">💖</option>
-                <option value="🔥">🔥</option>
-                <option value="📚">📚</option>
-                <option value="🍀">🍀</option>
-              </select>
-              <input type="text" id="nickname" placeholder="닉네임" maxlength="12" style="flex:1;">
-            </div>
-            <div class="row">
-              <input type="text" id="content" placeholder="응원 한마디 남기기" maxlength="100" style="flex:1;" onkeypress="if(event.key==='Enter') postMessage()">
-              <button class="primary" style="padding:9px 14px;" onclick="postMessage()">남기기</button>
+          <div class="card-title">
+            <span>공부 캘린더</span>
+            <div class="cal-nav">
+              <button class="secondary" style="padding:5px 9px; font-size:12px;" onclick="changeMonth(-1)">◀</button>
+              <span class="cal-month-label" id="cal-month-label"></span>
+              <button class="secondary" style="padding:5px 9px; font-size:12px;" onclick="changeMonth(1)">▶</button>
             </div>
           </div>
-          <div class="msg-list" id="msg-list">불러오는 중...</div>
+
+          <div class="cal-weekdays">
+            <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+
+          <div class="cal-summary">
+            <span id="selected-date-label">오늘 선택됨</span>
+            <strong id="selected-date-time">0시간 0분</strong>
+          </div>
         </section>
       </div>
     </div>
@@ -484,20 +539,47 @@
     const SUPABASE_KEY = "sb_publishable_Sm5cIMfhLSKwl5kny_5WlQ_nWcXeS_P";
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    // 로그인 / 회원가입 / 로그아웃
-    let currentUser = null;
+    // KST 날짜 헬퍼
+    function getKstDateParts(offsetDays = 0) {
+      const now = new Date(Date.now() + 9 * 3600000 + offsetDays * 86400000);
+      return {
+        year: now.getUTCFullYear(),
+        month: now.getUTCMonth(), // 0-11
+        day: now.getUTCDate(),
+        iso: now.toISOString().slice(0, 10)
+      };
+    }
 
+    const todayInfo = getKstDateParts(0);
+    const getToday = () => getKstDateParts(0).iso;
+
+    function formatHM(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      return `${h}시간 ${m}분`;
+    }
+
+    function formatCompactHM(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      if (s === 0) return "";
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (h > 0 && m > 0) return `${h}h ${m}m`;
+      if (h > 0) return `${h}h`;
+      return `${m}m`;
+    }
+
+    // 로그인 / 회원가입 / 로그아웃
     function setAuthMsg(text) {
       document.getElementById("auth-msg").textContent = text || "";
     }
 
     function renderAuthUI(user) {
-      currentUser = user;
       const loggedOutBox = document.getElementById("auth-logged-out");
       const loggedInBox = document.getElementById("auth-logged-in");
       const badge = document.getElementById("user-badge");
       const stateLabel = document.getElementById("auth-state-label");
-      const nickInput = document.getElementById("nickname");
 
       if (user) {
         loggedOutBox.style.display = "none";
@@ -505,9 +587,6 @@
         document.getElementById("logged-in-email").textContent = `${user.email} 님 로그인됨`;
         badge.textContent = user.email.split("@")[0];
         stateLabel.textContent = "로그인 완료";
-        if (!nickInput.value) {
-          nickInput.value = user.email.split("@")[0].slice(0, 12);
-        }
       } else {
         loggedOutBox.style.display = "flex";
         loggedInBox.style.display = "none";
@@ -549,8 +628,7 @@
 
     db.auth.onAuthStateChange((_event, session) => {
       renderAuthUI(session?.user || null);
-      loadTodayLog();
-      loadMessages();
+      loadStudyLogsForMonth();
     });
 
     // 내 캠 제어
@@ -607,7 +685,7 @@
       if (camStream) await openMyCam();
     }
 
-    // 타이머 상태
+    // 타이머 & 공부 기록 상태
     let mode = "stopwatch";
     let elapsedStudySeconds = 0;
     let remainingPomo = 25 * 60;
@@ -615,7 +693,11 @@
     let timerId = null;
     let dbBaseSeconds = 0;
 
-    const getToday = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    // 캘린더 상태
+    let calYear = todayInfo.year;
+    let calMonth = todayInfo.month; // 0-11
+    let selectedDate = todayInfo.iso;
+    let studyMap = {}; // { 'YYYY-MM-DD': total_seconds }
 
     function formatTime(sec) {
       const s = Math.max(0, Math.floor(sec));
@@ -625,19 +707,24 @@
       return `${h}:${m}:${r}`;
     }
 
+    function getLiveDateSeconds(isoDate) {
+      const base = studyMap[isoDate] ?? (isoDate === getToday() ? dbBaseSeconds : 0);
+      return isoDate === getToday() ? base + elapsedStudySeconds : base;
+    }
+
     function renderClock() {
       const clockEl = document.getElementById("clock");
       clockEl.textContent = mode === "stopwatch" ? formatTime(elapsedStudySeconds) : formatTime(remainingPomo);
 
       const totalToday = dbBaseSeconds + elapsedStudySeconds;
-      const th = Math.floor(totalToday / 3600);
-      const tm = Math.floor((totalToday % 3600) / 60);
-      document.getElementById("today-total").textContent = `${th}시간 ${tm}분`;
+      document.getElementById("today-total").textContent = formatHM(totalToday);
 
       const statusEl = document.getElementById("live-status");
       statusEl.innerHTML = running
         ? `<span class="dot"></span><span>FOCUSING</span>`
         : `<span class="dot" style="background:#9ca3af"></span><span>STANDBY</span>`;
+
+      renderSelectedSummary();
     }
 
     function setMode(nextMode) {
@@ -681,28 +768,125 @@
       renderClock();
     }
 
-    async function loadTodayLog() {
-      const { data, error } = await db.from("study_logs").select("total_seconds").eq("study_date", getToday()).single();
-      dbBaseSeconds = (!error && data) ? data.total_seconds : 0;
+    async function loadStudyLogsForMonth() {
+      const firstDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-01`;
+      const lastDayNum = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+      const lastDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
+
+      const { data, error } = await db
+        .from("study_logs")
+        .select("study_date, total_seconds")
+        .gte("study_date", firstDay)
+        .lte("study_date", lastDay);
+
+      studyMap = {};
+      if (!error && Array.isArray(data)) {
+        data.forEach(row => {
+          studyMap[row.study_date] = row.total_seconds || 0;
+        });
+      }
+
+      const todayStr = getToday();
+      if (studyMap[todayStr] !== undefined) {
+        dbBaseSeconds = studyMap[todayStr];
+      } else if (calYear === todayInfo.year && calMonth === todayInfo.month) {
+        const { data: todayRow } = await db.from("study_logs").select("total_seconds").eq("study_date", todayStr).single();
+        dbBaseSeconds = todayRow ? (todayRow.total_seconds || 0) : 0;
+      }
+
+      renderCalendar();
       renderClock();
     }
 
     async function saveLog(silent = false) {
-      if (elapsedStudySeconds === 0) return;
+      if (elapsedStudySeconds === 0) {
+        if (!silent) alert("저장할 공부 시간이 없습니다.");
+        return;
+      }
       const wasRunning = running;
       if (wasRunning) toggleRun();
 
+      const todayStr = getToday();
       const updatedTotal = dbBaseSeconds + elapsedStudySeconds;
-      const { error } = await db.from("study_logs").upsert({ study_date: getToday(), total_seconds: updatedTotal });
+      const { error } = await db.from("study_logs").upsert({
+        study_date: todayStr,
+        total_seconds: updatedTotal
+      });
+
       if (error) {
-        if (!silent) alert(`저장 실패 (로그인 여부를 확인하세요): ${error.message}`);
+        if (!silent) alert(`저장 실패: ${error.message}`);
         return;
       }
+
       dbBaseSeconds = updatedTotal;
+      studyMap[todayStr] = updatedTotal;
       elapsedStudySeconds = 0;
       if (mode === "pomodoro") remainingPomo = 25 * 60;
+
       renderClock();
-      if (!silent) alert("공부 시간이 저장되었습니다.");
+      renderCalendar();
+      if (!silent) alert("오늘 공부 시간이 저장되었습니다.");
+    }
+
+    // 캘린더 렌더링
+    function renderCalendar() {
+      const labelEl = document.getElementById("cal-month-label");
+      const gridEl = document.getElementById("cal-grid");
+      labelEl.textContent = `${calYear}년 ${calMonth + 1}월`;
+
+      const firstWeekday = new Date(Date.UTC(calYear, calMonth, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+      const todayStr = getToday();
+
+      let html = "";
+      for (let i = 0; i < firstWeekday; i++) {
+        html += `<div class="cal-day empty"></div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const sec = getLiveDateSeconds(iso);
+        const compact = formatCompactHM(sec);
+        const classes = ["cal-day"];
+        if (sec > 0) classes.push("has-study");
+        if (iso === todayStr) classes.push("today");
+        if (iso === selectedDate) classes.push("selected");
+
+        html += `
+          <div class="${classes.join(" ")}" onclick="selectDate('${iso}')">
+            <span class="cal-num">${d}</span>
+            <span class="cal-dur">${compact}</span>
+          </div>
+        `;
+      }
+
+      gridEl.innerHTML = html;
+      renderSelectedSummary();
+    }
+
+    function changeMonth(delta) {
+      calMonth += delta;
+      if (calMonth < 0) {
+        calMonth = 11;
+        calYear--;
+      } else if (calMonth > 11) {
+        calMonth = 0;
+        calYear++;
+      }
+      loadStudyLogsForMonth();
+    }
+
+    function selectDate(iso) {
+      selectedDate = iso;
+      renderCalendar();
+    }
+
+    function renderSelectedSummary() {
+      const labelEl = document.getElementById("selected-date-label");
+      const timeEl = document.getElementById("selected-date-time");
+      const isToday = selectedDate === getToday();
+      labelEl.textContent = isToday ? `${selectedDate} (오늘)` : selectedDate;
+      timeEl.textContent = formatHM(getLiveDateSeconds(selectedDate));
     }
 
     // 투두리스트
@@ -734,41 +918,6 @@
       renderTodos();
     }
 
-    // 응원 메시지
-    async function loadMessages() {
-      const { data, error } = await db.from("messages").select("*").order("id", { ascending: false }).limit(30);
-      const listEl = document.getElementById("msg-list");
-      if (error) {
-        listEl.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">로그인 후 메시지를 볼 수 있습니다.</div>`;
-        return;
-      }
-      if (!data || data.length === 0) {
-        listEl.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">아직 등록된 응원이 없습니다.</div>`;
-        return;
-      }
-      listEl.innerHTML = data.map(m => `
-        <div class="msg-item">
-          <div class="msg-top">
-            <strong>${escapeHtml(m.sticker || "💖")} ${escapeHtml(m.nickname)}</strong>
-            <span class="msg-date">${new Date(m.created_at).toLocaleDateString()}</span>
-          </div>
-          <p class="msg-text">${escapeHtml(m.content)}</p>
-        </div>
-      `).join("");
-    }
-
-    async function postMessage() {
-      const nickname = document.getElementById("nickname").value.trim();
-      const content = document.getElementById("content").value.trim();
-      const sticker = document.getElementById("sticker").value;
-      if (!nickname || !content) return alert("닉네임과 응원 내용을 입력하세요.");
-
-      const { error } = await db.from("messages").insert([{ nickname, content, sticker }]);
-      if (error) return alert(`등록 실패 (로그인 여부를 확인하세요): ${error.message}`);
-      document.getElementById("content").value = "";
-      loadMessages();
-    }
-
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, s => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -776,11 +925,11 @@
     }
 
     renderTodos();
+    renderCalendar();
     renderClock();
     db.auth.getSession().then(({ data }) => {
       renderAuthUI(data?.session?.user || null);
-      loadTodayLog();
-      loadMessages();
+      loadStudyLogsForMonth();
     });
   </script>
 </body>
