@@ -394,3 +394,232 @@
           </div>
           <div class="msg-list" id="msg-list">불러오는 중...</div>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://nokkzrgywlegctsgxuie.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_Sm5cIMfhLSKwl5kny_5WlQ_nWcXeS_P";
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // 내 캠 제어
+    let camStream = null;
+    let facingMode = "user";
+
+    async function openMyCam() {
+      closeMyCam();
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode },
+          audio: false
+        });
+        const video = document.getElementById("my-cam");
+        const offMsg = document.getElementById("cam-off-msg");
+        const btn = document.getElementById("my-cam-btn");
+        const stateText = document.getElementById("cam-state-text");
+
+        video.srcObject = camStream;
+        video.classList.add("active");
+        video.classList.toggle("mirror", facingMode === "user");
+        offMsg.style.display = "none";
+        btn.textContent = "내 캠 끄기";
+        stateText.textContent = "ON";
+      } catch (err) {
+        alert("카메라 권한을 허용해 주세요.");
+      }
+    }
+
+    function closeMyCam() {
+      if (camStream) {
+        camStream.getTracks().forEach(t => t.stop());
+        camStream = null;
+      }
+      const video = document.getElementById("my-cam");
+      const offMsg = document.getElementById("cam-off-msg");
+      const btn = document.getElementById("my-cam-btn");
+      const stateText = document.getElementById("cam-state-text");
+
+      video.srcObject = null;
+      video.classList.remove("active");
+      offMsg.style.display = "block";
+      btn.textContent = "내 캠 켜기";
+      stateText.textContent = "OFF";
+    }
+
+    function toggleMyCam() {
+      if (camStream) closeMyCam();
+      else openMyCam();
+    }
+
+    async function switchMyCam() {
+      facingMode = facingMode === "user" ? "environment" : "user";
+      if (camStream) await openMyCam();
+    }
+
+    // 타이머 상태
+    let mode = "stopwatch";
+    let elapsedStudySeconds = 0;
+    let remainingPomo = 25 * 60;
+    let running = false;
+    let timerId = null;
+    let dbBaseSeconds = 0;
+
+    const getToday = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const h = String(Math.floor(s / 3600)).padStart(2, "0");
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+      const r = String(s % 60).padStart(2, "0");
+      return `${h}:${m}:${r}`;
+    }
+
+    function renderClock() {
+      const clockEl = document.getElementById("clock");
+      clockEl.textContent = mode === "stopwatch" ? formatTime(elapsedStudySeconds) : formatTime(remainingPomo);
+
+      const totalToday = dbBaseSeconds + elapsedStudySeconds;
+      const th = Math.floor(totalToday / 3600);
+      const tm = Math.floor((totalToday % 3600) / 60);
+      document.getElementById("today-total").textContent = `${th}시간 ${tm}분`;
+
+      const statusEl = document.getElementById("live-status");
+      statusEl.innerHTML = running
+        ? `<span class="dot"></span><span>FOCUSING</span>`
+        : `<span class="dot" style="background:#9ca3af"></span><span>STANDBY</span>`;
+    }
+
+    function setMode(nextMode) {
+      if (running) toggleRun();
+      mode = nextMode;
+      document.getElementById("tab-stopwatch").classList.toggle("active", mode === "stopwatch");
+      document.getElementById("tab-pomodoro").classList.toggle("active", mode === "pomodoro");
+      if (mode === "pomodoro") remainingPomo = 25 * 60;
+      renderClock();
+    }
+
+    function toggleRun() {
+      const btn = document.getElementById("start-btn");
+      if (running) {
+        clearInterval(timerId);
+        timerId = null;
+        running = false;
+        btn.textContent = "시작";
+      } else {
+        running = true;
+        btn.textContent = "일시정지";
+        timerId = setInterval(() => {
+          elapsedStudySeconds++;
+          if (mode === "pomodoro") {
+            remainingPomo--;
+            if (remainingPomo <= 0) {
+              remainingPomo = 25 * 60;
+              saveLog(true);
+            }
+          }
+          renderClock();
+        }, 1000);
+      }
+      renderClock();
+    }
+
+    function resetTimer() {
+      if (running) toggleRun();
+      elapsedStudySeconds = 0;
+      remainingPomo = 25 * 60;
+      renderClock();
+    }
+
+    async function loadTodayLog() {
+      const { data } = await db.from("study_logs").select("total_seconds").eq("study_date", getToday()).single();
+      if (data) dbBaseSeconds = data.total_seconds;
+      renderClock();
+    }
+
+    async function saveLog(silent = false) {
+      if (elapsedStudySeconds === 0) return;
+      const wasRunning = running;
+      if (wasRunning) toggleRun();
+
+      const updatedTotal = dbBaseSeconds + elapsedStudySeconds;
+      await db.from("study_logs").upsert({ study_date: getToday(), total_seconds: updatedTotal });
+      dbBaseSeconds = updatedTotal;
+      elapsedStudySeconds = 0;
+      if (mode === "pomodoro") remainingPomo = 25 * 60;
+      renderClock();
+      if (!silent) alert("공부 시간이 저장되었습니다.");
+    }
+
+    // 투두리스트
+    let todos = JSON.parse(localStorage.getItem("soobin_todos") || "[]");
+    function renderTodos() {
+      const el = document.getElementById("todo-list");
+      el.innerHTML = todos.map((t, idx) => `
+        <div class="todo-row ${t.done ? "done" : ""}">
+          <span class="todo-text" onclick="toggleTodo(${idx})">${t.done ? "☑" : "☐"} ${escapeHtml(t.text)}</span>
+          <button class="del-btn" onclick="removeTodo(${idx})">✕</button>
+        </div>
+      `).join("");
+      localStorage.setItem("soobin_todos", JSON.stringify(todos));
+    }
+    function addTodo() {
+      const input = document.getElementById("todo-input");
+      const val = input.value.trim();
+      if (!val) return;
+      todos.push({ text: val, done: false });
+      input.value = "";
+      renderTodos();
+    }
+    function toggleTodo(idx) {
+      todos[idx].done = !todos[idx].done;
+      renderTodos();
+    }
+    function removeTodo(idx) {
+      todos.splice(idx, 1);
+      renderTodos();
+    }
+
+    // 응원 메시지
+    async function loadMessages() {
+      const { data } = await db.from("messages").select("*").order("id", { ascending: false }).limit(30);
+      const listEl = document.getElementById("msg-list");
+      if (!data || data.length === 0) {
+        listEl.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">아직 등록된 응원이 없습니다.</div>`;
+        return;
+      }
+      listEl.innerHTML = data.map(m => `
+        <div class="msg-item">
+          <div class="msg-top">
+            <strong>${escapeHtml(m.sticker || "💖")} ${escapeHtml(m.nickname)}</strong>
+            <span class="msg-date">${new Date(m.created_at).toLocaleDateString()}</span>
+          </div>
+          <p class="msg-text">${escapeHtml(m.content)}</p>
+        </div>
+      `).join("");
+    }
+
+    async function postMessage() {
+      const nickname = document.getElementById("nickname").value.trim();
+      const content = document.getElementById("content").value.trim();
+      const sticker = document.getElementById("sticker").value;
+      if (!nickname || !content) return alert("닉네임과 응원 내용을 입력하세요.");
+
+      await db.from("messages").insert([{ nickname, content, sticker }]);
+      document.getElementById("content").value = "";
+      loadMessages();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    renderTodos();
+    renderClock();
+    loadTodayLog();
+    loadMessages();
+  </script>
+</body>
+</html>
