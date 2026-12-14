@@ -334,29 +334,6 @@
       padding: 26px 24px;
       text-align: center;
     }
-    .mode-tabs {
-      display: inline-flex;
-      background: #e5e7eb;
-      padding: 4px;
-      border-radius: 13px;
-      margin-bottom: 16px;
-      gap: 4px;
-    }
-    .mode-btn {
-      background: transparent;
-      color: var(--sub);
-      padding: 9px 17px;
-      border-radius: 10px;
-      font-size: 14px;
-      font-weight: 700;
-      border: none;
-      cursor: pointer;
-    }
-    .mode-btn.active {
-      background: #ffffff;
-      color: var(--text);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-    }
     .clock {
       font-size: 64px;
       font-weight: 800;
@@ -637,10 +614,6 @@
         </div>
 
         <div class="timer-panel">
-          <div class="mode-tabs">
-            <button type="button" class="mode-btn active" id="tab-stopwatch" onclick="setMode('stopwatch')">스톱워치</button>
-            <button type="button" class="mode-btn" id="tab-pomodoro" onclick="setMode('pomodoro')">뽀모도로 (25분)</button>
-          </div>
           <div class="clock" id="clock">00:00:00</div>
           <div class="today-stat">오늘 누적: <strong id="today-total">0시간 0분</strong> · 전체 누적: <strong id="all-total">0시간 0분</strong></div>
           <div class="controls">
@@ -864,10 +837,8 @@
     let todos = JSON.parse(localStorage.getItem(LOCAL_TODO_KEY) || "[]");
     let serverTodosEnabled = true;
 
-    let mode = "stopwatch";
     let sessionSeconds = 0;
     let unsavedSeconds = 0;
-    let remainingPomo = 25 * 60;
     let running = false;
     let timerId = null;
     let dbBaseSeconds = 0;
@@ -890,7 +861,6 @@
       todos = [];
       sessionSeconds = 0;
       unsavedSeconds = 0;
-      remainingPomo = 25 * 60;
       dbBaseSeconds = 0;
       allDbBaseSeconds = 0;
       studyMap = {};
@@ -1008,10 +978,8 @@
       if (!currentUser) return;
       localStorage.setItem(`${TIMER_STATE_KEY}_${currentUser.id}`, JSON.stringify({
         date: getToday(),
-        mode,
         sessionSeconds,
-        unsavedSeconds,
-        remainingPomo
+        unsavedSeconds
       }));
     }
 
@@ -1025,12 +993,8 @@
           localStorage.removeItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
           return;
         }
-        mode = saved.mode === "pomodoro" ? "pomodoro" : "stopwatch";
         sessionSeconds = Math.max(0, Number(saved.sessionSeconds) || 0);
         unsavedSeconds = Math.max(0, Number(saved.unsavedSeconds) || 0);
-        remainingPomo = Math.max(0, Number(saved.remainingPomo) || 25 * 60);
-        document.getElementById("tab-stopwatch").classList.toggle("active", mode === "stopwatch");
-        document.getElementById("tab-pomodoro").classList.toggle("active", mode === "pomodoro");
       } catch (_e) {}
     }
 
@@ -1053,7 +1017,7 @@
     }
 
     function renderClock() {
-      const formatted = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
+      const formatted = formatTime(sessionSeconds);
       const clockEl = document.getElementById("clock");
       const fsClockEl = document.getElementById("fs-clock");
       if (clockEl) clockEl.textContent = formatted;
@@ -1077,16 +1041,6 @@
       renderSelectedSummary();
     }
 
-    function setMode(nextMode) {
-      if (running) toggleRun();
-      mode = nextMode;
-      document.getElementById("tab-stopwatch").classList.toggle("active", mode === "stopwatch");
-      document.getElementById("tab-pomodoro").classList.toggle("active", mode === "pomodoro");
-      if (mode === "pomodoro") remainingPomo = 25 * 60;
-      saveTimerStateLocal();
-      renderClock();
-    }
-
     function toggleRun() {
       if (running) {
         clearInterval(timerId);
@@ -1101,13 +1055,6 @@
         timerId = setInterval(() => {
           sessionSeconds++;
           unsavedSeconds++;
-          if (mode === "pomodoro") {
-            remainingPomo--;
-            if (remainingPomo <= 0) {
-              remainingPomo = 25 * 60;
-              syncStudyLogToServer();
-            }
-          }
           saveTimerStateLocal();
           renderClock();
           if (unsavedSeconds > 0 && unsavedSeconds % 5 === 0) {
