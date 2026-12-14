@@ -174,27 +174,58 @@
       width: 100vw;
       height: 100dvh;
       margin: 0;
-      padding: 56px 16px 16px;
+      padding: 58px 20px 24px;
       background: #090d16;
       border-radius: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .cams-fullscreen-row {
+      width: 100%;
+      max-width: 1280px;
+      display: grid;
       grid-template-columns: 1fr 1fr;
+      gap: 14px;
       align-items: center;
     }
     @media (max-width: 720px) {
-      .cams-grid.cam-fullscreen {
+      .cams-fullscreen-row {
         grid-template-columns: 1fr;
-        grid-template-rows: 1fr 1fr;
-        padding-top: 52px;
       }
     }
     .cams-grid.cam-fullscreen .cam-label {
       color: #e5e7eb;
     }
+    /* 일반 상태와 전체화면 상태 모두 동일한 4:3 비율 유지 + 박스 꽉 채우기 */
     .cams-grid.cam-fullscreen .video-box {
       width: 100%;
-      height: 100%;
-      aspect-ratio: auto;
-      min-height: 0;
+      aspect-ratio: 4 / 3;
+      max-height: calc(100dvh - 175px);
+    }
+    .cam-fs-timer-bar {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f9fafb;
+    }
+    .cams-grid.cam-fullscreen .cam-fs-timer-bar {
+      display: inline-flex;
+    }
+    .cam-fs-clock {
+      font-size: 16px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.5px;
     }
     .cam-exit-float {
       display: none;
@@ -211,7 +242,7 @@
       flex-direction: column;
       gap: 8px;
       min-height: 0;
-      height: 100%;
+      width: 100%;
     }
     .cam-label {
       font-size: 12px;
@@ -547,24 +578,31 @@
         <div class="cams-grid" id="cams-grid">
           <button type="button" class="secondary cam-exit-float" onclick="toggleCamFullscreen()">전체화면 닫기</button>
 
-          <div class="cam-slot soobin-slot">
-            <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
-            <div class="video-box">
-              <iframe
-                src="https://www.youtube.com/embed/EeptbSF_aL4?autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&cc_load_policy=0&disablekb=1&playsinline=1"
-                allow="autoplay; encrypted-media">
-              </iframe>
+          <div class="cams-fullscreen-row">
+            <div class="cam-slot soobin-slot">
+              <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
+              <div class="video-box">
+                <iframe
+                  src="https://www.youtube.com/embed/EeptbSF_aL4?autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&cc_load_policy=0&disablekb=1&playsinline=1"
+                  allow="autoplay; encrypted-media">
+                </iframe>
+              </div>
+            </div>
+
+            <div class="cam-slot">
+              <div class="cam-label"><span>MY CAM</span><span id="cam-state-text">OFF</span></div>
+              <div class="video-box">
+                <video id="my-cam" class="mirror" autoplay playsinline muted></video>
+                <div class="cam-off-msg" id="cam-off-msg">
+                  내 카메라가 꺼져 있어요.<br />아래 버튼으로 켜보세요.
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="cam-slot">
-            <div class="cam-label"><span>MY CAM</span><span id="cam-state-text">OFF</span></div>
-            <div class="video-box">
-              <video id="my-cam" class="mirror" autoplay playsinline muted></video>
-              <div class="cam-off-msg" id="cam-off-msg">
-                내 카메라가 꺼져 있어요.<br />아래 버튼으로 켜보세요.
-              </div>
-            </div>
+          <div class="cam-fs-timer-bar" id="cam-fs-timer-bar">
+            <span class="cam-fs-clock" id="fs-clock">00:00:00</span>
+            <button type="button" class="primary" style="padding:7px 14px; font-size:12px;" id="fs-start-btn" onclick="toggleRun()">시작</button>
           </div>
         </div>
 
@@ -812,6 +850,14 @@
       studyMap = {};
     }
 
+    function syncRunButtonLabels() {
+      const label = running ? "일시정지" : "시작";
+      const mainBtn = document.getElementById("start-btn");
+      const fsBtn = document.getElementById("fs-start-btn");
+      if (mainBtn) mainBtn.textContent = label;
+      if (fsBtn) fsBtn.textContent = label;
+    }
+
     async function deleteAccount() {
       if (!db) return setAuthMsg("Supabase 연결을 불러오지 못했습니다.");
       const { data: sessionData } = await db.auth.getSession();
@@ -833,7 +879,7 @@
           clearInterval(timerId);
           timerId = null;
           running = false;
-          document.getElementById("start-btn").textContent = "시작";
+          syncRunButtonLabels();
         }
 
         clearLocalRecords();
@@ -959,10 +1005,11 @@
     }
 
     function renderClock() {
+      const formatted = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
       const clockEl = document.getElementById("clock");
-      if (clockEl) {
-        clockEl.textContent = mode === "stopwatch" ? formatTime(sessionSeconds) : formatTime(remainingPomo);
-      }
+      const fsClockEl = document.getElementById("fs-clock");
+      if (clockEl) clockEl.textContent = formatted;
+      if (fsClockEl) fsClockEl.textContent = formatted;
 
       const totalToday = dbBaseSeconds + unsavedSeconds;
       const todayEl = document.getElementById("today-total");
@@ -975,6 +1022,7 @@
           : `<span class="dot" style="background:#9ca3af"></span><span>STANDBY</span>`;
       }
 
+      syncRunButtonLabels();
       renderSelectedSummary();
     }
 
@@ -989,17 +1037,16 @@
     }
 
     function toggleRun() {
-      const btn = document.getElementById("start-btn");
       if (running) {
         clearInterval(timerId);
         timerId = null;
         running = false;
-        if (btn) btn.textContent = "시작";
+        syncRunButtonLabels();
         saveTimerStateLocal();
         syncStudyLogToServer();
       } else {
         running = true;
-        if (btn) btn.textContent = "일시정지";
+        syncRunButtonLabels();
         timerId = setInterval(() => {
           sessionSeconds++;
           unsavedSeconds++;
