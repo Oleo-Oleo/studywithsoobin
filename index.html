@@ -467,7 +467,7 @@
             <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
             <div class="video-box">
               <iframe
-                src="https://www.youtube.com/embed/EeptbSF_aL4?autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&playsinline=1"
+                src="https://www.youtube.com/embed/EeptbSF_aL4?autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&cc_load_policy=0&disablekb=1&playsinline=1"
                 allow="autoplay; encrypted-media">
               </iframe>
             </div>
@@ -696,8 +696,8 @@
 
     // 타이머 & 공부 기록 자동 저장 상태
     let mode = "stopwatch";
-    let sessionSeconds = 0;   // 현재 타이머 시계에 표시되는 시간 (저장 시에도 초기화 안 됨)
-    let unsavedSeconds = 0;   // 아직 서버 DB에 더하지 않은 새 공부 초
+    let sessionSeconds = 0;
+    let unsavedSeconds = 0;
     let remainingPomo = 25 * 60;
     let running = false;
     let timerId = null;
