@@ -642,7 +642,7 @@
             <button type="button" class="mode-btn" id="tab-pomodoro" onclick="setMode('pomodoro')">뽀모도로 (25분)</button>
           </div>
           <div class="clock" id="clock">00:00:00</div>
-          <div class="today-stat">오늘 누적 공부시간: <strong id="today-total">0시간 0분</strong></div>
+          <div class="today-stat">오늘 누적: <strong id="today-total">0시간 0분</strong> · 전체 누적: <strong id="all-total">0시간 0분</strong></div>
           <div class="controls">
             <button type="button" class="primary" id="start-btn" onclick="toggleRun()">시작</button>
           </div>
@@ -719,9 +719,10 @@
       if (s === 0) return "";
       const h = Math.floor(s / 3600);
       const m = Math.floor((s % 3600) / 60);
-      if (h > 0 && m > 0) return `${h}h ${m}m`;
-      if (h > 0) return `${h}h`;
-      return `${m}m`;
+      if (h > 0 && m > 0) return `${h}시간 ${m}분`;
+      if (h > 0) return `${h}시간`;
+      if (m > 0) return `${m}분`;
+      return `${s}초`;
     }
 
     let camPseudoFullscreen = false;
@@ -870,6 +871,9 @@
     let running = false;
     let timerId = null;
     let dbBaseSeconds = 0;
+    let allDbBaseSeconds = 0;
+    let studyLogsHasUserId = true;
+    let todosHasUserId = true;
     let savingLog = false;
 
     let calYear = todayInfo.year;
@@ -880,11 +884,15 @@
     function clearLocalRecords() {
       localStorage.removeItem(LOCAL_TODO_KEY);
       localStorage.removeItem(TIMER_STATE_KEY);
+      if (currentUser) {
+        localStorage.removeItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
+      }
       todos = [];
       sessionSeconds = 0;
       unsavedSeconds = 0;
       remainingPomo = 25 * 60;
       dbBaseSeconds = 0;
+      allDbBaseSeconds = 0;
       studyMap = {};
     }
 
@@ -997,7 +1005,8 @@
     }
 
     function saveTimerStateLocal() {
-      localStorage.setItem(TIMER_STATE_KEY, JSON.stringify({
+      if (!currentUser) return;
+      localStorage.setItem(`${TIMER_STATE_KEY}_${currentUser.id}`, JSON.stringify({
         date: getToday(),
         mode,
         sessionSeconds,
@@ -1007,12 +1016,13 @@
     }
 
     function loadTimerStateLocal() {
+      if (!currentUser) return;
       try {
-        const raw = localStorage.getItem(TIMER_STATE_KEY);
+        const raw = localStorage.getItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
         if (!raw) return;
         const saved = JSON.parse(raw);
         if (saved.date !== getToday()) {
-          localStorage.removeItem(TIMER_STATE_KEY);
+          localStorage.removeItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
           return;
         }
         mode = saved.mode === "pomodoro" ? "pomodoro" : "stopwatch";
@@ -1050,8 +1060,11 @@
       if (fsClockEl) fsClockEl.textContent = formatted;
 
       const totalToday = dbBaseSeconds + unsavedSeconds;
+      const totalAll = allDbBaseSeconds + unsavedSeconds;
       const todayEl = document.getElementById("today-total");
+      const allEl = document.getElementById("all-total");
       if (todayEl) todayEl.textContent = formatHM(totalToday);
+      if (allEl) allEl.textContent = formatHM(totalAll);
 
       const statusEl = document.getElementById("live-status");
       if (statusEl) {
@@ -1097,7 +1110,7 @@
           }
           saveTimerStateLocal();
           renderClock();
-          if (unsavedSeconds > 0 && unsavedSeconds % 10 === 0) {
+          if (unsavedSeconds > 0 && unsavedSeconds % 5 === 0) {
             syncStudyLogToServer();
           }
         }, 1000);
@@ -1109,40 +1122,45 @@
       if (!db || !currentUser) {
         studyMap = {};
         dbBaseSeconds = 0;
+        allDbBaseSeconds = 0;
         renderCalendar();
         renderClock();
         return;
       }
-      const firstDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-01`;
-      const lastDayNum = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
-      const lastDay = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
 
-      const { data, error } = await db
-        .from("study_logs")
-        .select("study_date, total_seconds")
-        .eq("user_id", currentUser.id)
-        .gte("study_date", firstDay)
-        .lte("study_date", lastDay);
+      let rows = [];
+      if (studyLogsHasUserId) {
+        const res = await db
+          .from("study_logs")
+          .select("study_date, total_seconds")
+          .eq("user_id", currentUser.id);
+        if (res.error) {
+          studyLogsHasUserId = false;
+        } else {
+          rows = res.data || [];
+        }
+      }
+
+      if (!studyLogsHasUserId) {
+        const res = await db
+          .from("study_logs")
+          .select("study_date, total_seconds");
+        if (!res.error && Array.isArray(res.data)) {
+          rows = res.data;
+        }
+      }
 
       studyMap = {};
-      if (!error && Array.isArray(data)) {
-        data.forEach(row => {
-          studyMap[row.study_date] = row.total_seconds || 0;
-        });
-      }
+      let sumAll = 0;
+      rows.forEach(row => {
+        const sec = Number(row.total_seconds) || 0;
+        studyMap[row.study_date] = sec;
+        sumAll += sec;
+      });
 
       const todayStr = getToday();
-      if (studyMap[todayStr] !== undefined) {
-        dbBaseSeconds = studyMap[todayStr];
-      } else if (calYear === todayInfo.year && calMonth === todayInfo.month) {
-        const { data: todayRow } = await db
-          .from("study_logs")
-          .select("total_seconds")
-          .eq("user_id", currentUser.id)
-          .eq("study_date", todayStr)
-          .maybeSingle();
-        dbBaseSeconds = todayRow ? (todayRow.total_seconds || 0) : 0;
-      }
+      dbBaseSeconds = studyMap[todayStr] || 0;
+      allDbBaseSeconds = sumAll;
 
       if (sessionSeconds === 0 && dbBaseSeconds > 0) {
         sessionSeconds = dbBaseSeconds;
@@ -1156,7 +1174,7 @@
     async function syncStudyLogToServer() {
       if (!db || unsavedSeconds <= 0 || savingLog) return;
       if (!currentUser) {
-        setAutoSaveStatus("로그인하면 공부 시간이 계정에 저장됩니다.");
+        setAutoSaveStatus("로그인하면 공부 시간이 서버에 저장됩니다. (비로그인 시 새로고침하면 초기화됨)");
         return;
       }
       savingLog = true;
@@ -1164,37 +1182,85 @@
       const delta = unsavedSeconds;
       const todayStr = getToday();
 
-      const { data: latestRow } = await db
-        .from("study_logs")
-        .select("total_seconds")
-        .eq("user_id", currentUser.id)
-        .eq("study_date", todayStr)
-        .maybeSingle();
+      let latestRow = null;
+      if (studyLogsHasUserId) {
+        const checkRes = await db
+          .from("study_logs")
+          .select("total_seconds")
+          .eq("user_id", currentUser.id)
+          .eq("study_date", todayStr)
+          .maybeSingle();
+        if (checkRes.error) {
+          studyLogsHasUserId = false;
+        } else {
+          latestRow = checkRes.data;
+        }
+      }
 
-      const currentServerSec = latestRow ? (latestRow.total_seconds || 0) : dbBaseSeconds;
+      if (!studyLogsHasUserId) {
+        const checkRes = await db
+          .from("study_logs")
+          .select("total_seconds")
+          .eq("study_date", todayStr)
+          .maybeSingle();
+        latestRow = checkRes.data;
+      }
+
+      const currentServerSec = latestRow ? (Number(latestRow.total_seconds) || 0) : dbBaseSeconds;
       const nextTotal = currentServerSec + delta;
 
-      const { error } = await db
-        .from("study_logs")
-        .upsert(
-          { user_id: currentUser.id, study_date: todayStr, total_seconds: nextTotal },
-          { onConflict: "user_id,study_date" }
-        );
+      let writeError = null;
+      if (studyLogsHasUserId) {
+        if (latestRow) {
+          const upd = await db
+            .from("study_logs")
+            .update({ total_seconds: nextTotal })
+            .eq("user_id", currentUser.id)
+            .eq("study_date", todayStr);
+          writeError = upd.error;
+        } else {
+          const ins = await db
+            .from("study_logs")
+            .insert([{ user_id: currentUser.id, study_date: todayStr, total_seconds: nextTotal }]);
+          if (ins.error) {
+            studyLogsHasUserId = false;
+          } else {
+            writeError = null;
+          }
+        }
+      }
+
+      if (!studyLogsHasUserId) {
+        if (latestRow) {
+          const upd = await db
+            .from("study_logs")
+            .update({ total_seconds: nextTotal })
+            .eq("study_date", todayStr);
+          writeError = upd.error;
+        } else {
+          const ins = await db
+            .from("study_logs")
+            .insert([{ study_date: todayStr, total_seconds: nextTotal }]);
+          writeError = ins.error;
+        }
+      }
 
       savingLog = false;
 
-      if (error) {
-        setAutoSaveStatus(`자동 저장 대기 중 (${error.message})`);
+      if (writeError) {
+        setAutoSaveStatus(`서버 저장 실패 (${writeError.message})`);
         return;
       }
 
       unsavedSeconds = Math.max(0, unsavedSeconds - delta);
+      const prevToday = dbBaseSeconds;
       dbBaseSeconds = nextTotal;
+      allDbBaseSeconds = Math.max(0, allDbBaseSeconds - prevToday + nextTotal);
       studyMap[todayStr] = nextTotal;
       saveTimerStateLocal();
 
       const nowTime = new Date().toLocaleTimeString("ko-KR", { hour12: false });
-      setAutoSaveStatus(`계정 자동 저장 완료 (${nowTime})`);
+      setAutoSaveStatus(`서버 저장 완료 (${nowTime})`);
       renderClock();
       renderCalendar();
     }
@@ -1273,6 +1339,7 @@
     }
 
     function saveLocalTodos() {
+      if (!currentUser) return;
       localStorage.setItem(LOCAL_TODO_KEY, JSON.stringify(todos));
     }
 
@@ -1299,27 +1366,41 @@
     async function loadTodosFromServer() {
       if (!db || !currentUser) {
         todos = [];
-        setTodoSyncStatus("로그인 필요");
+        setTodoSyncStatus("로그인 시 저장");
         renderTodos();
         return;
       }
-      const { data, error } = await db
-        .from("todos")
-        .select("id, text, done")
-        .eq("user_id", currentUser.id)
-        .order("id", { ascending: true });
 
-      if (error) {
+      let res = null;
+      if (todosHasUserId) {
+        res = await db
+          .from("todos")
+          .select("id, text, done")
+          .eq("user_id", currentUser.id)
+          .order("id", { ascending: true });
+        if (res.error) {
+          todosHasUserId = false;
+        }
+      }
+
+      if (!todosHasUserId) {
+        res = await db
+          .from("todos")
+          .select("id, text, done")
+          .order("id", { ascending: true });
+      }
+
+      if (!res || res.error) {
         serverTodosEnabled = false;
-        setTodoSyncStatus("로컬 저장");
+        setTodoSyncStatus("임시 저장");
         renderTodos();
         return;
       }
 
       serverTodosEnabled = true;
-      todos = data || [];
+      todos = res.data || [];
       saveLocalTodos();
-      setTodoSyncStatus("계정 저장됨");
+      setTodoSyncStatus("서버 저장됨");
       renderTodos();
     }
 
@@ -1330,23 +1411,35 @@
       input.value = "";
 
       if (db && currentUser && serverTodosEnabled) {
-        const { data, error } = await db
-          .from("todos")
-          .insert([{ user_id: currentUser.id, text: val, done: false }])
-          .select("id, text, done")
-          .single();
-
-        if (!error && data) {
-          todos.push(data);
+        let res = null;
+        if (todosHasUserId) {
+          res = await db
+            .from("todos")
+            .insert([{ user_id: currentUser.id, text: val, done: false }])
+            .select("id, text, done")
+            .single();
+          if (res.error) {
+            todosHasUserId = false;
+          }
+        }
+        if (!todosHasUserId) {
+          res = await db
+            .from("todos")
+            .insert([{ text: val, done: false }])
+            .select("id, text, done")
+            .single();
+        }
+        if (res && !res.error && res.data) {
+          todos.push(res.data);
           saveLocalTodos();
-          setTodoSyncStatus("계정 저장됨");
+          setTodoSyncStatus("서버 저장됨");
           renderTodos();
           return;
         }
       }
 
       todos.push({ id: Date.now(), text: val, done: false });
-      saveLocalTodos();
+      setTodoSyncStatus(currentUser ? "임시 저장" : "비로그인 (새로고침 시 초기화)");
       renderTodos();
     }
 
@@ -1359,12 +1452,10 @@
       renderTodos();
 
       if (db && currentUser && serverTodosEnabled && item.id) {
-        const { error } = await db
-          .from("todos")
-          .update({ done: nextDone })
-          .eq("id", item.id)
-          .eq("user_id", currentUser.id);
-        setTodoSyncStatus(error ? "로컬 저장" : "계정 저장됨");
+        let q = db.from("todos").update({ done: nextDone }).eq("id", item.id);
+        if (todosHasUserId) q = q.eq("user_id", currentUser.id);
+        const { error } = await q;
+        setTodoSyncStatus(error ? "임시 저장" : "서버 저장됨");
       }
     }
 
@@ -1376,12 +1467,10 @@
       renderTodos();
 
       if (db && currentUser && serverTodosEnabled && item.id) {
-        const { error } = await db
-          .from("todos")
-          .delete()
-          .eq("id", item.id)
-          .eq("user_id", currentUser.id);
-        setTodoSyncStatus(error ? "로컬 저장" : "계정 저장됨");
+        let q = db.from("todos").delete().eq("id", item.id);
+        if (todosHasUserId) q = q.eq("user_id", currentUser.id);
+        const { error } = await q;
+        setTodoSyncStatus(error ? "임시 저장" : "서버 저장됨");
       }
     }
 
@@ -1391,6 +1480,8 @@
       }[s]));
     }
 
+    localStorage.removeItem(LOCAL_TODO_KEY);
+    localStorage.removeItem(TIMER_STATE_KEY);
     todos = [];
     renderTodos();
     renderCalendar();
@@ -1418,10 +1509,13 @@
         return;
       }
 
+      const pendingUnsaved = unsavedSeconds;
       if (prevUserId && prevUserId !== nextUserId) {
         clearLocalRecords();
       }
-      loadTimerStateLocal();
+      if (pendingUnsaved === 0) {
+        loadTimerStateLocal();
+      }
       renderAuthUI(nextUser);
       await loadStudyLogsForMonth();
       await loadTodosFromServer();
