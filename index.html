@@ -868,6 +868,7 @@
     const LOCAL_TODO_KEY = "soobin_todos_cache";
     const GUEST_TODO_KEY = "soobin_todos_guest";
     const TIMER_STATE_KEY = "soobin_timer_state";
+    window.__soobinTodosMemory = window.__soobinTodosMemory || {};
     let todos = [];
     let serverTodosEnabled = true;
 
@@ -876,13 +877,20 @@
     }
 
     function loadSavedTodosFromStorage() {
+      const key = getActiveTodoStorageKey();
       try {
-        const raw = localStorage.getItem(getActiveTodoStorageKey());
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-      } catch (_e) {
-        return [];
-      }
+        const raw = localStorage.getItem(key);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            window.__soobinTodosMemory[key] = parsed;
+            return parsed;
+          }
+        }
+      } catch (_e) {}
+      return Array.isArray(window.__soobinTodosMemory[key])
+        ? [...window.__soobinTodosMemory[key]]
+        : [];
     }
 
     let sessionSeconds = 0;
@@ -1375,10 +1383,17 @@
     }
 
     function saveLocalTodos() {
+      const key = getActiveTodoStorageKey();
+      const snapshot = todos.map(t => ({
+        id: t.id,
+        text: String(t.text || ""),
+        done: Boolean(t.done)
+      }));
+      window.__soobinTodosMemory[key] = snapshot;
       try {
-        localStorage.setItem(getActiveTodoStorageKey(), JSON.stringify(todos));
+        localStorage.setItem(key, JSON.stringify(snapshot));
         if (currentUser) {
-          localStorage.setItem(LOCAL_TODO_KEY, JSON.stringify(todos));
+          localStorage.setItem(LOCAL_TODO_KEY, JSON.stringify(snapshot));
         }
       } catch (_e) {}
     }
@@ -1450,9 +1465,13 @@
       }
 
       serverTodosEnabled = true;
-      const serverList = res.data || [];
-      if (serverList.length > 0 || cachedUserTodos.length === 0) {
+      const serverList = Array.isArray(res.data) ? res.data : [];
+      if (serverList.length > 0) {
         todos = serverList;
+      } else if (cachedUserTodos.length > 0) {
+        todos = cachedUserTodos;
+      } else {
+        todos = [];
       }
       saveLocalTodos();
       setTodoSyncStatus("서버 저장됨");
@@ -1464,6 +1483,12 @@
       const val = input.value.trim();
       if (!val) return;
       input.value = "";
+
+      const tempItem = { id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text: val, done: false };
+      todos.push(tempItem);
+      saveLocalTodos();
+      renderTodos();
+      setTodoSyncStatus(currentUser ? "서버 저장 중..." : "저장됨");
 
       if (db && currentUser && serverTodosEnabled) {
         let res = null;
@@ -1485,18 +1510,17 @@
             .single();
         }
         if (res && !res.error && res.data) {
-          todos.push(res.data);
+          const targetIdx = todos.findIndex(t => t.id === tempItem.id);
+          if (targetIdx !== -1) {
+            todos[targetIdx] = res.data;
+          }
           saveLocalTodos();
-          setTodoSyncStatus("서버 저장됨");
           renderTodos();
+          setTodoSyncStatus("서버 저장됨");
           return;
         }
+        setTodoSyncStatus("브라우저 저장됨");
       }
-
-      todos.push({ id: Date.now(), text: val, done: false });
-      saveLocalTodos();
-      setTodoSyncStatus(currentUser ? "브라우저 저장됨" : "저장됨");
-      renderTodos();
     }
 
     async function toggleTodo(idx) {
@@ -1507,11 +1531,13 @@
       saveLocalTodos();
       renderTodos();
 
-      if (db && currentUser && serverTodosEnabled && item.id) {
+      if (db && currentUser && serverTodosEnabled && item.id && !String(item.id).startsWith("local_")) {
         let q = db.from("todos").update({ done: nextDone }).eq("id", item.id);
         if (todosHasUserId) q = q.eq("user_id", currentUser.id);
         const { error } = await q;
         setTodoSyncStatus(error ? "브라우저 저장됨" : "서버 저장됨");
+      } else {
+        setTodoSyncStatus("저장됨");
       }
     }
 
@@ -1522,11 +1548,13 @@
       saveLocalTodos();
       renderTodos();
 
-      if (db && currentUser && serverTodosEnabled && item.id) {
+      if (db && currentUser && serverTodosEnabled && item.id && !String(item.id).startsWith("local_")) {
         let q = db.from("todos").delete().eq("id", item.id);
         if (todosHasUserId) q = q.eq("user_id", currentUser.id);
         const { error } = await q;
         setTodoSyncStatus(error ? "브라우저 저장됨" : "서버 저장됨");
+      } else {
+        setTodoSyncStatus("저장됨");
       }
     }
 
