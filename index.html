@@ -593,6 +593,7 @@
               <div class="cam-label"><span>SOOBIN</span><span>LIVE</span></div>
               <div class="video-box">
                 <iframe
+                  id="soobin-yt-iframe"
                   src="https://www.youtube.com/embed/EeptbSF_aL4?autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&cc_load_policy=0&disablekb=1&playsinline=1"
                   allow="autoplay; encrypted-media">
                 </iframe>
@@ -705,6 +706,15 @@
       if (m > 0) return `${m}분`;
       return `${s}초`;
     }
+
+
+    function applyRandomSoobinStart() {
+      const iframe = document.getElementById("soobin-yt-iframe");
+      if (!iframe) return;
+      const randomStartSec = Math.floor(Math.random() * 1800);
+      iframe.src = `https://www.youtube.com/embed/EeptbSF_aL4?start=${randomStartSec}&autoplay=1&mute=1&loop=1&playlist=EeptbSF_aL4&controls=0&modestbranding=1&rel=0&iv_load_policy=3&cc_load_policy=0&disablekb=1&playsinline=1`;
+    }
+    applyRandomSoobinStart();
 
     let camPseudoFullscreen = false;
 
