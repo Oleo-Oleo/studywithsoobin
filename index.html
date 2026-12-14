@@ -11,6 +11,7 @@
       --card: #ffffff;
       --primary: #4f46e5;
       --primary-hover: #4338ca;
+      --danger: #ef4444;
       --text: #111827;
       --sub: #6b7280;
       --border: #e5e7eb;
@@ -289,6 +290,17 @@
       cursor: pointer;
     }
     button.secondary:hover { background: var(--soft); }
+    button.danger {
+      background: #fff;
+      color: var(--danger);
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.danger:hover { background: #fef2f2; }
 
     /* 우측 컬럼 묶음 */
     .side-stack {
@@ -443,7 +455,7 @@
       </div>
     </header>
 
-    <!-- 로그인 / 회원가입 카드 -->
+    <!-- 로그인 / 회원가입 / 탈퇴 카드 -->
     <section class="auth-card">
       <div class="auth-title">
         <span>계정 로그인</span>
@@ -460,6 +472,7 @@
       <div class="auth-form" id="auth-logged-in" style="display:none;">
         <span id="logged-in-email" style="font-size:13px; font-weight:700; flex:1;"></span>
         <button class="secondary" onclick="signOut()">로그아웃</button>
+        <button class="danger" onclick="deleteAccount()">탈퇴</button>
       </div>
 
       <div class="auth-msg" id="auth-msg"></div>
@@ -589,7 +602,7 @@
       return `${m}m`;
     }
 
-    // 로그인 / 회원가입 / 로그아웃
+    // 로그인 / 회원가입 / 로그아웃 / 탈퇴
     function setAuthMsg(text, isVerifyAlert = false) {
       const el = document.getElementById("auth-msg");
       el.textContent = text || "";
@@ -652,6 +665,40 @@
       setAuthMsg("로그아웃되었습니다.");
     }
 
+    async function deleteAccount() {
+      const { data: sessionData } = await db.auth.getSession();
+      const user = sessionData?.session?.user;
+      if (!user) return setAuthMsg("로그인된 상태에서만 탈퇴할 수 있습니다.");
+
+      const ok = confirm("정말 탈퇴하시겠습니까? 저장된 할 일과 로컬 타이머 기록이 정리되고 로그아웃됩니다.");
+      if (!ok) return;
+
+      if (running) {
+        clearInterval(timerId);
+        timerId = null;
+        running = false;
+        document.getElementById("start-btn").textContent = "시작";
+      }
+
+      // 서버에 저장된 내 todos 데이터 정리(정책 허용 시)
+      await db.from("todos").delete().eq("user_id", user.id).catch(() => {});
+
+      localStorage.removeItem(LOCAL_TODO_KEY);
+      localStorage.removeItem(TIMER_STATE_KEY);
+      todos = [];
+      sessionSeconds = 0;
+      unsavedSeconds = 0;
+      remainingPomo = 25 * 60;
+      dbBaseSeconds = 0;
+      studyMap = {};
+
+      await db.auth.signOut();
+      renderTodos();
+      renderCalendar();
+      renderClock();
+      setAuthMsg("탈퇴 처리 및 로그아웃이 완료되었습니다.");
+    }
+
     db.auth.onAuthStateChange((_event, session) => {
       renderAuthUI(session?.user || null);
       loadStudyLogsForMonth();
@@ -712,7 +759,8 @@
       if (camStream) await openMyCam();
     }
 
-    // 타이머 & 공부 기록 자동 저장 상태
+    // 타이머 & 스톱워치 저장/복원 상태
+    const TIMER_STATE_KEY = "soobin_timer_state";
     let mode = "stopwatch";
     let sessionSeconds = 0;
     let unsavedSeconds = 0;
@@ -726,6 +774,34 @@
     let calMonth = todayInfo.month;
     let selectedDate = todayInfo.iso;
     let studyMap = {};
+
+    function saveTimerStateLocal() {
+      localStorage.setItem(TIMER_STATE_KEY, JSON.stringify({
+        date: getToday(),
+        mode,
+        sessionSeconds,
+        unsavedSeconds,
+        remainingPomo
+      }));
+    }
+
+    function loadTimerStateLocal() {
+      try {
+        const raw = localStorage.getItem(TIMER_STATE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (saved.date !== getToday()) {
+          localStorage.removeItem(TIMER_STATE_KEY);
+          return;
+        }
+        mode = saved.mode === "pomodoro" ? "pomodoro" : "stopwatch";
+        sessionSeconds = Math.max(0, Number(saved.sessionSeconds) || 0);
+        unsavedSeconds = Math.max(0, Number(saved.unsavedSeconds) || 0);
+        remainingPomo = Math.max(0, Number(saved.remainingPomo) || 25 * 60);
+        document.getElementById("tab-stopwatch").classList.toggle("active", mode === "stopwatch");
+        document.getElementById("tab-pomodoro").classList.toggle("active", mode === "pomodoro");
+      } catch (_e) {}
+    }
 
     function setAutoSaveStatus(text) {
       document.getElementById("auto-save-status").textContent = text;
@@ -765,6 +841,7 @@
       document.getElementById("tab-stopwatch").classList.toggle("active", mode === "stopwatch");
       document.getElementById("tab-pomodoro").classList.toggle("active", mode === "pomodoro");
       if (mode === "pomodoro") remainingPomo = 25 * 60;
+      saveTimerStateLocal();
       renderClock();
     }
 
@@ -775,6 +852,7 @@
         timerId = null;
         running = false;
         btn.textContent = "시작";
+        saveTimerStateLocal();
         syncStudyLogToServer();
       } else {
         running = true;
@@ -789,6 +867,7 @@
               syncStudyLogToServer();
             }
           }
+          saveTimerStateLocal();
           renderClock();
           if (unsavedSeconds > 0 && unsavedSeconds % 10 === 0) {
             syncStudyLogToServer();
@@ -804,6 +883,7 @@
       sessionSeconds = 0;
       unsavedSeconds = 0;
       remainingPomo = 25 * 60;
+      saveTimerStateLocal();
       renderClock();
       renderCalendar();
     }
@@ -832,6 +912,11 @@
       } else if (calYear === todayInfo.year && calMonth === todayInfo.month) {
         const { data: todayRow } = await db.from("study_logs").select("total_seconds").eq("study_date", todayStr).single();
         dbBaseSeconds = todayRow ? (todayRow.total_seconds || 0) : 0;
+      }
+
+      if (sessionSeconds === 0 && dbBaseSeconds > 0) {
+        sessionSeconds = dbBaseSeconds;
+        saveTimerStateLocal();
       }
 
       renderCalendar();
@@ -868,6 +953,7 @@
       unsavedSeconds = Math.max(0, unsavedSeconds - delta);
       dbBaseSeconds = nextTotal;
       studyMap[todayStr] = nextTotal;
+      saveTimerStateLocal();
 
       const nowTime = new Date().toLocaleTimeString("ko-KR", { hour12: false });
       setAutoSaveStatus(`서버 자동 저장 완료 (${nowTime})`);
@@ -876,9 +962,13 @@
     }
 
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) syncStudyLogToServer();
+      if (document.hidden) {
+        saveTimerStateLocal();
+        syncStudyLogToServer();
+      }
     });
     window.addEventListener("pagehide", () => {
+      saveTimerStateLocal();
       syncStudyLogToServer();
     });
 
@@ -1056,6 +1146,7 @@
       }[s]));
     }
 
+    loadTimerStateLocal();
     renderTodos();
     renderCalendar();
     renderClock();
