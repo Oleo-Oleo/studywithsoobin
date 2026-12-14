@@ -245,6 +245,11 @@
       margin-bottom: 14px;
     }
     .today-stat strong { color: var(--primary); }
+    .save-hint {
+      font-size: 11px;
+      color: var(--sub);
+      margin-top: 10px;
+    }
     .controls {
       display: flex;
       gap: 8px;
@@ -256,7 +261,7 @@
       color: #fff;
       border: none;
       border-radius: 10px;
-      padding: 10px 16px;
+      padding: 10px 18px;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
@@ -267,7 +272,7 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 10px 14px;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
@@ -416,7 +421,7 @@
     <header>
       <div class="brand">
         <div class="brand-title">Study With Soobin</div>
-        <div class="brand-sub">수빈이 영상 + 내 캠 + 공부 기록 &amp; 캘린더</div>
+        <div class="brand-sub">수빈이 영상 + 내 캠 + 자동 기록 &amp; 캘린더</div>
       </div>
       <div class="header-right">
         <div class="user-info" id="user-badge">로그아웃 상태</div>
@@ -493,16 +498,19 @@
           <div class="today-stat">오늘 누적 공부시간: <strong id="today-total">0시간 0분</strong></div>
           <div class="controls">
             <button class="primary" id="start-btn" onclick="toggleRun()">시작</button>
-            <button class="secondary" onclick="saveLog()">기록 저장</button>
             <button class="secondary" onclick="resetTimer()">초기화</button>
           </div>
+          <div class="save-hint" id="auto-save-status">공부 기록이 서버에 자동 저장됩니다.</div>
         </div>
       </section>
 
       <!-- 오른쪽: 투두리스트 + 공부 캘린더 -->
       <div class="side-stack">
         <section class="card">
-          <div class="card-title"><span>오늘의 할 일</span></div>
+          <div class="card-title">
+            <span>오늘의 할 일</span>
+            <span id="todo-sync-status" style="font-size:11px; color:var(--sub); font-weight:600;">서버 연동</span>
+          </div>
           <div class="row">
             <input type="text" id="todo-input" placeholder="할 일 추가..." style="flex:1;" onkeypress="if(event.key==='Enter') addTodo()">
             <button class="primary" style="padding:9px 14px;" onclick="addTodo()">추가</button>
@@ -544,7 +552,7 @@
       const now = new Date(Date.now() + 9 * 3600000 + offsetDays * 86400000);
       return {
         year: now.getUTCFullYear(),
-        month: now.getUTCMonth(), // 0-11
+        month: now.getUTCMonth(),
         day: now.getUTCDate(),
         iso: now.toISOString().slice(0, 10)
       };
@@ -629,6 +637,7 @@
     db.auth.onAuthStateChange((_event, session) => {
       renderAuthUI(session?.user || null);
       loadStudyLogsForMonth();
+      loadTodosFromServer();
     });
 
     // 내 캠 제어
@@ -685,19 +694,23 @@
       if (camStream) await openMyCam();
     }
 
-    // 타이머 & 공부 기록 상태
+    // 타이머 & 공부 기록 자동 저장 상태
     let mode = "stopwatch";
-    let elapsedStudySeconds = 0;
+    let elapsedStudySeconds = 0; // 아직 DB에 반영되지 않은 미저장 공부 초
     let remainingPomo = 25 * 60;
     let running = false;
     let timerId = null;
     let dbBaseSeconds = 0;
+    let savingLog = false;
 
-    // 캘린더 상태
     let calYear = todayInfo.year;
-    let calMonth = todayInfo.month; // 0-11
+    let calMonth = todayInfo.month;
     let selectedDate = todayInfo.iso;
-    let studyMap = {}; // { 'YYYY-MM-DD': total_seconds }
+    let studyMap = {};
+
+    function setAutoSaveStatus(text) {
+      document.getElementById("auto-save-status").textContent = text;
+    }
 
     function formatTime(sec) {
       const s = Math.max(0, Math.floor(sec));
@@ -743,6 +756,7 @@
         timerId = null;
         running = false;
         btn.textContent = "시작";
+        syncStudyLogToServer();
       } else {
         running = true;
         btn.textContent = "일시정지";
@@ -752,20 +766,25 @@
             remainingPomo--;
             if (remainingPomo <= 0) {
               remainingPomo = 25 * 60;
-              saveLog(true);
+              syncStudyLogToServer();
             }
           }
           renderClock();
+          if (elapsedStudySeconds > 0 && elapsedStudySeconds % 10 === 0) {
+            syncStudyLogToServer();
+          }
         }, 1000);
       }
       renderClock();
     }
 
-    function resetTimer() {
+    async function resetTimer() {
       if (running) toggleRun();
+      await syncStudyLogToServer();
       elapsedStudySeconds = 0;
       remainingPomo = 25 * 60;
       renderClock();
+      renderCalendar();
     }
 
     async function loadStudyLogsForMonth() {
@@ -798,35 +817,50 @@
       renderClock();
     }
 
-    async function saveLog(silent = false) {
-      if (elapsedStudySeconds === 0) {
-        if (!silent) alert("저장할 공부 시간이 없습니다.");
-        return;
-      }
-      const wasRunning = running;
-      if (wasRunning) toggleRun();
+    async function syncStudyLogToServer() {
+      if (elapsedStudySeconds <= 0 || savingLog) return;
+      savingLog = true;
 
+      const delta = elapsedStudySeconds;
       const todayStr = getToday();
-      const updatedTotal = dbBaseSeconds + elapsedStudySeconds;
-      const { error } = await db.from("study_logs").upsert({
-        study_date: todayStr,
-        total_seconds: updatedTotal
-      });
+
+      // 최신 DB 누적값 조회 후 delta만큼 더해 저장
+      const { data: latestRow } = await db
+        .from("study_logs")
+        .select("total_seconds")
+        .eq("study_date", todayStr)
+        .single();
+
+      const currentServerSec = latestRow ? (latestRow.total_seconds || 0) : dbBaseSeconds;
+      const nextTotal = currentServerSec + delta;
+
+      const { error } = await db
+        .from("study_logs")
+        .upsert({ study_date: todayStr, total_seconds: nextTotal });
+
+      savingLog = false;
 
       if (error) {
-        if (!silent) alert(`저장 실패: ${error.message}`);
+        setAutoSaveStatus(`자동 저장 대기 중 (${error.message})`);
         return;
       }
 
-      dbBaseSeconds = updatedTotal;
-      studyMap[todayStr] = updatedTotal;
-      elapsedStudySeconds = 0;
-      if (mode === "pomodoro") remainingPomo = 25 * 60;
+      elapsedStudySeconds = Math.max(0, elapsedStudySeconds - delta);
+      dbBaseSeconds = nextTotal;
+      studyMap[todayStr] = nextTotal;
 
+      const nowTime = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+      setAutoSaveStatus(`서버 자동 저장 완료 (${nowTime})`);
       renderClock();
       renderCalendar();
-      if (!silent) alert("오늘 공부 시간이 저장되었습니다.");
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) syncStudyLogToServer();
+    });
+    window.addEventListener("pagehide", () => {
+      syncStudyLogToServer();
+    });
 
     // 캘린더 렌더링
     function renderCalendar() {
@@ -889,33 +923,111 @@
       timeEl.textContent = formatHM(getLiveDateSeconds(selectedDate));
     }
 
-    // 투두리스트
-    let todos = JSON.parse(localStorage.getItem("soobin_todos") || "[]");
+    // 투두리스트 (서버 + 로컬 백업 저장)
+    const LOCAL_TODO_KEY = "soobin_todos_cache";
+    let todos = JSON.parse(localStorage.getItem(LOCAL_TODO_KEY) || "[]");
+    let serverTodosEnabled = true;
+
+    function saveLocalTodos() {
+      localStorage.setItem(LOCAL_TODO_KEY, JSON.stringify(todos));
+    }
+
+    function setTodoSyncStatus(text) {
+      document.getElementById("todo-sync-status").textContent = text;
+    }
+
     function renderTodos() {
       const el = document.getElementById("todo-list");
+      if (!todos.length) {
+        el.innerHTML = `<div style="text-align:center; color:#9ca3af; font-size:12px; padding:12px;">등록된 할 일이 없습니다.</div>`;
+        return;
+      }
       el.innerHTML = todos.map((t, idx) => `
         <div class="todo-row ${t.done ? "done" : ""}">
           <span class="todo-text" onclick="toggleTodo(${idx})">${t.done ? "☑" : "☐"} ${escapeHtml(t.text)}</span>
           <button class="del-btn" onclick="removeTodo(${idx})">✕</button>
         </div>
       `).join("");
-      localStorage.setItem("soobin_todos", JSON.stringify(todos));
     }
-    function addTodo() {
+
+    async function loadTodosFromServer() {
+      const { data, error } = await db
+        .from("todos")
+        .select("id, text, done")
+        .order("id", { ascending: true });
+
+      if (error) {
+        serverTodosEnabled = false;
+        setTodoSyncStatus("로컬 저장");
+        renderTodos();
+        return;
+      }
+
+      serverTodosEnabled = true;
+      todos = data || [];
+      saveLocalTodos();
+      setTodoSyncStatus("서버 저장됨");
+      renderTodos();
+    }
+
+    async function addTodo() {
       const input = document.getElementById("todo-input");
       const val = input.value.trim();
       if (!val) return;
-      todos.push({ text: val, done: false });
       input.value = "";
+
+      if (serverTodosEnabled) {
+        const { data, error } = await db
+          .from("todos")
+          .insert([{ text: val, done: false }])
+          .select("id, text, done")
+          .single();
+
+        if (!error && data) {
+          todos.push(data);
+          saveLocalTodos();
+          setTodoSyncStatus("서버 저장됨");
+          renderTodos();
+          return;
+        }
+      }
+
+      todos.push({ id: Date.now(), text: val, done: false });
+      saveLocalTodos();
       renderTodos();
     }
-    function toggleTodo(idx) {
-      todos[idx].done = !todos[idx].done;
+
+    async function toggleTodo(idx) {
+      const item = todos[idx];
+      if (!item) return;
+      const nextDone = !item.done;
+      item.done = nextDone;
+      saveLocalTodos();
       renderTodos();
+
+      if (serverTodosEnabled && item.id) {
+        const { error } = await db
+          .from("todos")
+          .update({ done: nextDone })
+          .eq("id", item.id);
+        setTodoSyncStatus(error ? "로컬 저장" : "서버 저장됨");
+      }
     }
-    function removeTodo(idx) {
+
+    async function removeTodo(idx) {
+      const item = todos[idx];
+      if (!item) return;
       todos.splice(idx, 1);
+      saveLocalTodos();
       renderTodos();
+
+      if (serverTodosEnabled && item.id) {
+        const { error } = await db
+          .from("todos")
+          .delete()
+          .eq("id", item.id);
+        setTodoSyncStatus(error ? "로컬 저장" : "서버 저장됨");
+      }
     }
 
     function escapeHtml(str) {
@@ -930,6 +1042,7 @@
     db.auth.getSession().then(({ data }) => {
       renderAuthUI(data?.session?.user || null);
       loadStudyLogsForMonth();
+      loadTodosFromServer();
     });
   </script>
 </body>
