@@ -581,7 +581,6 @@
           <div class="today-stat">오늘 누적 공부시간: <strong id="today-total">0시간 0분</strong></div>
           <div class="controls">
             <button type="button" class="primary" id="start-btn" onclick="toggleRun()">시작</button>
-            <button type="button" class="secondary" onclick="resetTimer()">초기화</button>
           </div>
           <div class="save-hint" id="auto-save-status">공부 기록이 서버에 자동 저장됩니다.</div>
         </div>
@@ -757,7 +756,15 @@
       if (!email || !password) return setAuthMsg("이메일과 비밀번호를 입력하세요.");
 
       const { data, error } = await db.auth.signUp({ email, password });
-      if (error) return setAuthMsg(`회원가입 실패: ${error.message}`);
+      if (error) {
+        if (error.message.toLowerCase().includes("rate limit")) {
+          return setAuthMsg(
+            "⚠️ 인증 메일 발송 한도를 초과했습니다! 잠시 후 다시 시도하거나, 이미 가입된 계정이라면 '로그인' 버튼을 눌러보세요.",
+            true
+          );
+        }
+        return setAuthMsg(`회원가입 실패: ${error.message}`);
+      }
 
       if (data.session) {
         setAuthMsg("회원가입 및 로그인이 완료되었습니다.");
@@ -1002,17 +1009,6 @@
         }, 1000);
       }
       renderClock();
-    }
-
-    async function resetTimer() {
-      if (running) toggleRun();
-      await syncStudyLogToServer();
-      sessionSeconds = 0;
-      unsavedSeconds = 0;
-      remainingPomo = 25 * 60;
-      saveTimerStateLocal();
-      renderClock();
-      renderCalendar();
     }
 
     async function loadStudyLogsForMonth() {
