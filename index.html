@@ -1003,6 +1003,7 @@
         : [];
     }
 
+    let activeStudyDate = getToday();
     let sessionSeconds = 0;
     let unsavedSeconds = 0;
     let running = false;
@@ -1183,8 +1184,9 @@
 
     function saveTimerStateLocal() {
       if (!currentUser) return;
+      const targetDate = activeStudyDate || getToday();
       localStorage.setItem(`${TIMER_STATE_KEY}_${currentUser.id}`, JSON.stringify({
-        date: getToday(),
+        date: targetDate,
         sessionSeconds,
         unsavedSeconds
       }));
@@ -1192,18 +1194,95 @@
 
     function loadTimerStateLocal() {
       if (!currentUser) return;
+      const todayStr = getToday();
+      activeStudyDate = todayStr;
       try {
         const raw = localStorage.getItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
         if (!raw) return;
         const saved = JSON.parse(raw);
-        if (saved.date !== getToday()) {
+        if (saved.date !== todayStr) {
           localStorage.removeItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
+          sessionSeconds = 0;
+          unsavedSeconds = 0;
           return;
         }
         sessionSeconds = Math.max(0, Number(saved.sessionSeconds) || 0);
         unsavedSeconds = Math.max(0, Number(saved.unsavedSeconds) || 0);
       } catch (_e) {}
     }
+
+    async function handleMidnightRolloverIfNeeded() {
+      const nowDate = getToday();
+      if (nowDate === activeStudyDate) return false;
+
+      const prevDate = activeStudyDate;
+      const leftoverSec = unsavedSeconds;
+
+      // 이전 날짜(예: 16일)에 저장되지 않은 초가 있다면 이전 날짜로 먼저 저장
+      if (leftoverSec > 0 && db && currentUser) {
+        const prevExisting = Number(studyMap[prevDate] || 0);
+        const prevNextTotal = prevExisting + leftoverSec;
+        studyMap[prevDate] = prevNextTotal;
+        if (studyLogsHasUserId) {
+          const { data: existingRow } = await db
+            .from("study_logs")
+            .select("total_seconds")
+            .eq("user_id", currentUser.id)
+            .eq("study_date", prevDate)
+            .maybeSingle();
+          if (existingRow) {
+            await db
+              .from("study_logs")
+              .update({ total_seconds: (Number(existingRow.total_seconds) || 0) + leftoverSec })
+              .eq("user_id", currentUser.id)
+              .eq("study_date", prevDate);
+          } else {
+            await db
+              .from("study_logs")
+              .insert([{ user_id: currentUser.id, study_date: prevDate, total_seconds: prevNextTotal }]);
+          }
+        } else {
+          const { data: existingRow } = await db
+            .from("study_logs")
+            .select("total_seconds")
+            .eq("study_date", prevDate)
+            .maybeSingle();
+          if (existingRow) {
+            await db
+              .from("study_logs")
+              .update({ total_seconds: (Number(existingRow.total_seconds) || 0) + leftoverSec })
+              .eq("study_date", prevDate);
+          } else {
+            await db
+              .from("study_logs")
+              .insert([{ study_date: prevDate, total_seconds: prevNextTotal }]);
+          }
+        }
+      }
+
+      // 새 날짜(예: 17일)로 전환하며 이전 날짜의 세션/미저장 초가 새 날짜로 넘어가지 않게 초기화
+      activeStudyDate = nowDate;
+      unsavedSeconds = 0;
+      sessionSeconds = 0;
+      dbBaseSeconds = Number(studyMap[nowDate] || 0);
+      if (currentUser) {
+        localStorage.removeItem(`${TIMER_STATE_KEY}_${currentUser.id}`);
+      }
+
+      const parts = getKstDateParts(0);
+      calYear = parts.year;
+      calMonth = parts.month;
+      selectedDate = nowDate;
+
+      await loadStudyLogsForMonth();
+      renderCalendar();
+      renderClock();
+      return true;
+    }
+
+    setInterval(() => {
+      handleMidnightRolloverIfNeeded();
+    }, 1000);
 
     function setAutoSaveStatus(text) {
       const el = document.getElementById("auto-save-status");
@@ -1219,8 +1298,9 @@
     }
 
     function getLiveDateSeconds(isoDate) {
-      const base = studyMap[isoDate] ?? (isoDate === getToday() ? dbBaseSeconds : 0);
-      return isoDate === getToday() ? base + unsavedSeconds : base;
+      const todayStr = getToday();
+      const base = Number(studyMap[isoDate] ?? (isoDate === activeStudyDate ? dbBaseSeconds : 0)) || 0;
+      return (isoDate === activeStudyDate && isoDate === todayStr) ? base + unsavedSeconds : base;
     }
 
     function renderClock() {
@@ -1257,9 +1337,12 @@
         saveTimerStateLocal();
         syncStudyLogToServer();
       } else {
+        handleMidnightRolloverIfNeeded();
         running = true;
         syncRunButtonLabels();
-        timerId = setInterval(() => {
+        timerId = setInterval(async () => {
+          const rolledOver = await handleMidnightRolloverIfNeeded();
+          if (rolledOver) return;
           sessionSeconds++;
           unsavedSeconds++;
           saveTimerStateLocal();
@@ -1313,13 +1396,9 @@
       });
 
       const todayStr = getToday();
+      activeStudyDate = todayStr;
       dbBaseSeconds = studyMap[todayStr] || 0;
       allDbBaseSeconds = sumAll;
-
-      if (sessionSeconds === 0 && dbBaseSeconds > 0) {
-        sessionSeconds = dbBaseSeconds;
-        saveTimerStateLocal();
-      }
 
       renderCalendar();
       renderClock();
@@ -1334,7 +1413,7 @@
       savingLog = true;
 
       const delta = unsavedSeconds;
-      const todayStr = getToday();
+      const todayStr = activeStudyDate || getToday();
 
       let latestRow = null;
       if (studyLogsHasUserId) {
