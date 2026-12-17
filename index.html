@@ -1328,17 +1328,43 @@
       renderSelectedSummary();
     }
 
+
+    let wakeLockSentinel = null;
+
+    async function requestWakeLock() {
+      if (!("wakeLock" in navigator)) return;
+      try {
+        if (wakeLockSentinel && !wakeLockSentinel.released) return;
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        wakeLockSentinel.addEventListener("release", () => {
+          wakeLockSentinel = null;
+        });
+      } catch (_err) {
+        // 배터리 절약 모드, 브라우저 정책 등으로 거부될 수 있음
+      }
+    }
+
+    async function releaseWakeLock() {
+      if (!wakeLockSentinel) return;
+      try {
+        await wakeLockSentinel.release();
+      } catch (_err) {}
+      wakeLockSentinel = null;
+    }
+
     function toggleRun() {
       if (running) {
         clearInterval(timerId);
         timerId = null;
         running = false;
+        releaseWakeLock();
         syncRunButtonLabels();
         saveTimerStateLocal();
         syncStudyLogToServer();
       } else {
         handleMidnightRolloverIfNeeded();
         running = true;
+        requestWakeLock();
         syncRunButtonLabels();
         timerId = setInterval(async () => {
           const rolledOver = await handleMidnightRolloverIfNeeded();
@@ -1502,6 +1528,8 @@
       if (document.hidden) {
         saveTimerStateLocal();
         syncStudyLogToServer();
+      } else if (running) {
+        requestWakeLock();
       }
     });
     window.addEventListener("pagehide", () => {
